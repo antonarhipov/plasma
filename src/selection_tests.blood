@@ -98,3 +98,21 @@ test "probabilistic selection follows the selection weights" {
     }
     assert picked > 30
 }
+
+test "a large shuffled walk (affine permutation) visits every move index exactly once" {
+    let m = qmodel(200)
+    let s = bloodfold.Sol.new(m, Queens { n: 200 })
+    let d = bloodfold.Director.new(move m, move s, qcalc())
+    let mv = bloodfold.Movable.of(d)
+    let r = std.rand.seeded(3)
+    let nb = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector.change(), bloodfold.Selector.swap()], .Shuffled, mut r)
+    assert nb.total == 80000
+    assert nb.perm.is_empty()
+    assert nb.mult > 1
+    let seen = Vec.filled<bool>(nb.total, false)
+    for k in 0..nb.total {
+        let i = nb.index(k)
+        assert !seen[i]
+        seen[i] = true
+    }
+}

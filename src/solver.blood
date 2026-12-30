@@ -501,7 +501,7 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
         let ties: u64 = 0
         let accepted: u64 = 0
         let selected: u64 = 0
-        let nb = if ordered { Neighbourhood.build(d, mv, sels, ls.order, mut r.rng) } else { Neighbourhood { blocks: [], total: 0, mult: 1, add: 0 } }
+        let nb = if ordered { Neighbourhood.build(d, mv, sels, ls.order, mut r.rng) } else { Neighbourhood { blocks: [], total: 0, mult: 1, add: 0, perm: [] } }
         let cap = if ordered { nb.total } else { max_selected }
         while accepted < limit && selected < cap {
             selected += 1

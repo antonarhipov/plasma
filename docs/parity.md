@@ -64,9 +64,9 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
   `SolverJob` trait): Blood won't move a `Model` or a function pointer across tasks. Results
   come back as variable values, not as a `Sol<S>`. There is no queued problem-change API;
   stop, `resize` and re-solve instead.
-- k-opt across two routes (Timefold's k-opt also reconnects between lists).
-- Shuffled selection is an affine permutation of move indexes, not a uniform shuffle; pillar,
-  sublist, k-opt and ruin-and-recreate selectors are sampled (100 per step) under non-random
-  orders rather than enumerated.
+- k-opt is intra-route only.
+- Shuffled selection is a uniform shuffle up to 65536 moves per step and an affine permutation
+  of move indexes above that. Pillar, sublist, k-opt and ruin-and-recreate selectors are
+  sampled (100 per step) under non-random orders rather than enumerated.
 - Compile-time derives for the domain model (Blood `@deriver` exists; not used yet).
 - Spring Boot, Quarkus, JSON/JPA integrations (out of scope).
