@@ -124,8 +124,11 @@ pub fn Neighbourhood.build<S, C>(d: Director<S, C>, mv: Movable, sels: Vec<Selec
             .ListChange => {
                 for lv in 0..d.model.lists.len() {
                     if sel.list >= 0 && sel.list.to_u64() != lv { continue }
+                    // Timefold's destination order: each movable entity's first unpinned index,
+                    // then right after each value, then (if allowed) unassigned.
                     let nv = d.model.classes[d.model.lists[lv].value_class.to_u64()].count
-                    blocks.push(Block { kind: .ListChange, id: lv.to_u32(), n1: nv, n2: mv.owners[lv].len(), n3: max_list_len(d, lv) + 1, sel })
+                    let un: u64 = if d.model.lists[lv].allows_unassigned { 1 } else { 0 }
+                    blocks.push(Block { kind: .ListChange, id: lv.to_u32(), n1: nv, n2: mv.owners[lv].len() + nv + un, n3: 1, sel })
                 }
             },
             .ListSwap => {
@@ -226,16 +229,35 @@ pub fn Neighbourhood.at<S, C>(n: Neighbourhood, d: Director<S, C>, mv: Movable, 
                 let lv = b.id
                 let li = lv.to_u64()
                 let v = x1.to_i64()
-                let te = mv.owners[li][x2]
+                let no = mv.owners[li].len()
+                let nv = d.sol.owner[li].len()
                 let o = d.sol.owner[li][x1]
-                if o == UNASSIGNED {
-                    .Some(.List(.Assign { lv, v, te, ti: x3 }))
+                if x2 >= no + nv {
+                    // The unassigned destination.
+                    if o == UNASSIGNED { return .None }
+                    return .Some(.List(.Unassign { lv, e: o, i: d.sol.pos[li][x1].to_u64() }))
+                }
+                let dest: (i64, u64) = if x2 < no {
+                    let e = mv.owners[li][x2]
+                    (e, d.sol.pinned_prefix[li][e.to_u64()])
                 } else {
-                    .Some(.List(.Change { lv, fe: o, fi: d.sol.pos[li][x1].to_u64(), te, ti: x3 }))
+                    let w = x2 - no
+                    let ow = d.sol.owner[li][w]
+                    if ow == UNASSIGNED { return .None }
+                    let at = d.sol.pos[li][w].to_u64()
+                    if at < d.sol.pinned_prefix[li][ow.to_u64()] { return .None }
+                    // The raw index after w, used as the index after removal, as in Timefold.
+                    (ow, at + 1)
+                }
+                if o == UNASSIGNED {
+                    .Some(.List(.Assign { lv, v, te: dest.0, ti: dest.1 }))
+                } else {
+                    .Some(.List(.Change { lv, fe: o, fi: d.sol.pos[li][x1].to_u64(), te: dest.0, ti: dest.1 }))
                 }
             },
             .ListSwap => {
-                if x1 >= x2 { return .None }
+                // Ordered pairs, both directions, as Timefold's original list swap iterator.
+                if x1 == x2 { return .None }
                 let li = b.id.to_u64()
                 let oa = d.sol.owner[li][x1]
                 let ob = d.sol.owner[li][x2]

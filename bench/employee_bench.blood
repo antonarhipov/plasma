@@ -58,7 +58,10 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
         else if ch_arg == "ch:STRONGEST_FIT_DECREASING" { .StrongestFitDecreasing }
         else if ch_arg == "ch:ALLOCATE_TO_VALUE_FROM_QUEUE" { .AllocateToValueFromQueue }
         else if ch_arg == "ch:CHEAPEST_INSERTION" { .CheapestInsertion }
+        else if ch_arg == "ch:DEFAULT" { bloodfold.Construction {}.kind }
         else { .FirstFit }
+    let ls_steps: u64 = 0
+    if std.sys.Env.arg(6) is .Some(a) { ls_steps = std.num.parse_u64(a) ?? 0 }
     let tabu = if std.sys.Env.arg(3) is .Some(a) { a == "tabu" } else { false }
     let phases: Vec<bloodfold.Phase> = if tabu {
         // The same tabu search as the Java side: entity tabu 7, 1000 accepted moves per step,
@@ -69,6 +72,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                 acceptor: bloodfold.Acceptor.tabu(7),
                 accepted_count_limit: 1000,
                 order: .Original,
+                term: bloodfold.Termination { steps: ls_steps },
             }),
         ]
     } else if ch_only { [.Construction(bloodfold.Construction { kind })] }

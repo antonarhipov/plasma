@@ -167,6 +167,25 @@ public class VrpBench {
                     .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
             cfg.setPhaseConfigList(List.of(ch));
         }
+        if (args.length > 3 && args[3].equals("tabu")) {
+            // Value tabu 7, 1000 accepted moves per step, list change and list swap in ORIGINAL order.
+            var change = new ai.timefold.solver.core.config.heuristic.selector.move.generic.list.ListChangeMoveSelectorConfig();
+            change.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+            var swap = new ai.timefold.solver.core.config.heuristic.selector.move.generic.list.ListSwapMoveSelectorConfig();
+            swap.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+            var union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(change, swap);
+            union.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig();
+            ls.setMoveSelectorConfig(union);
+            ls.setAcceptorConfig(new ai.timefold.solver.core.config.localsearch.decider.acceptor.LocalSearchAcceptorConfig().withValueTabuSize(7));
+            var forager = new ai.timefold.solver.core.config.localsearch.decider.forager.LocalSearchForagerConfig();
+            forager.setAcceptedCountLimit(1000);
+            ls.setForagerConfig(forager);
+            if (args.length > 6) ls.setTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
+            var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig()
+                    .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
+            cfg.setPhaseConfigList(List.of(ch, ls));
+        }
         var solver = SolverFactory.<Plan>create(cfg).buildSolver();
         long t0 = System.nanoTime();
         Plan best = solver.solve(problem);

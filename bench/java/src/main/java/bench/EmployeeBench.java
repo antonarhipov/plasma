@@ -229,12 +229,13 @@ public class EmployeeBench {
             var forager = new ai.timefold.solver.core.config.localsearch.decider.forager.LocalSearchForagerConfig();
             forager.setAcceptedCountLimit(1000);
             ls.setForagerConfig(forager);
+            if (args.length > 6) ls.setTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
             cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
         }
         if (args.length > 3 && args[3].startsWith("ch")) {
             String type = args[3].equals("ch") ? "FIRST_FIT" : args[3].substring(3);
-            var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig()
-                    .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.valueOf(type));
+            var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig();
+            if (!type.equals("DEFAULT")) ch.setConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.valueOf(type));
             cfg.setPhaseConfigList(List.of(ch));
         }
         if (args.length > 3 && args[3].startsWith("ex:")) {

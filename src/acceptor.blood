@@ -21,7 +21,7 @@ pub fn Acceptor.tabu(entity: u64) -> Acceptor {
 }
 
 /// Attributes of a move that tabu lists remember.
-struct MoveKeys { entities: Vec<i64>, values: Vec<i64>, mv: i64, undo: i64 }
+pub struct MoveKeys { entities: Vec<i64>, values: Vec<i64>, mv: i64, undo: i64 }
 
 fn mix(h: i64, x: i64) -> i64 {
     std.rand.splitmix_mix(h.to_u64() ^ x.to_u64()).to_i64()
@@ -224,8 +224,9 @@ pub fn AcceptorState.new(kind: Acceptor, start: Score) -> AcceptorState {
 
 fn is_tabu(m: Map<i64, u64>, key: i64, step: u64, tenure: u64) -> bool {
     if tenure == 0 { return false }
+    // Recorded at step i, a tabu holds through step i + tenure (Timefold's rule).
     if m.get_view(key) is .Some(at) {
-        return step - at < tenure
+        return step - at <= tenure
     }
     false
 }
@@ -286,8 +287,15 @@ fn raise_water(w: Score, rain: f64) -> Score {
     r
 }
 
-/// Called once per step with the winning move (before it runs) and the new step score.
-pub fn AcceptorState.step_ended<S, C>(mut a: AcceptorState, d: Director<S, C>, m: Move, undo: Move, step_score: Score) {
+/// The tabu attributes of a step's winning move. Call it before the move runs: list moves
+/// name their values by position, which the move changes.
+pub fn AcceptorState.step_keys<S, C>(a: AcceptorState, d: Director<S, C>, m: Move) -> MoveKeys {
+    if a.kind is .Tabu { .. } { keys_of(d, m, m) } else { MoveKeys { entities: [], values: [], mv: 0, undo: 0 } }
+}
+
+/// Called once per step, after the winning move ran, with its keys from `step_keys`, its undo
+/// move and the new step score.
+pub fn AcceptorState.step_ended(mut a: AcceptorState, k: MoveKeys, undo: Move, step_score: Score) {
     match a.kind {
         .HillClimbing => {},
         .LateAcceptance { size } => {
@@ -309,11 +317,10 @@ pub fn AcceptorState.step_ended<S, C>(mut a: AcceptorState, d: Director<S, C>, m
         },
         .SimulatedAnnealing(_) => {},
         .Tabu { entity, value, mv, undo_mv, aspiration } => {
-            let k = keys_of(d, m, undo)
             for e in k.entities { a.tabu_ent.insert(e, a.step) }
             for v in k.values { a.tabu_val.insert(v, a.step) }
             a.tabu_mv.insert(k.mv, a.step)
-            a.tabu_undo.insert(k.undo, a.step)
+            a.tabu_undo.insert(move_hash(undo), a.step)
         },
         .GreatDeluge { rain } => {
             a.water = raise_water(a.water, rain)

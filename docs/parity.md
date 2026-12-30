@@ -58,9 +58,26 @@ Three problems with identical generated data on both sides (`docs/benchmarks.md`
 timetabling (basic variables, joins), vehicle routing (list variable, cascading shadow) and
 employee scheduling (nullable variable, group-by, consecutive runs, exists, load balance).
 Each solver scores the other's solutions identically, and Timefold scores ten random
-assignments that violate every constraint exactly as bloodfold does. Under the same tabu search
-configuration (entity tabu, accepted count limit, ORIGINAL selection order) both reach the same
-best scores on employee scheduling.
+assignments that violate every constraint exactly as bloodfold does.
+
+Local search is compared under deterministic configurations: tabu search, accepted count limit
+1000, ORIGINAL move order, a fixed step count. Entity tabu with change and swap moves is used
+for employees, and value tabu with list change and list swap for routing. Step traces (Timefold
+logs each step at debug level) agree on step score and accepted-move count, step by step, up to
+the first tie between equally good moves. Timefold's highest-score podium picks one at random,
+and so does bloodfold. Routing, 3 vehicles, 20 visits, 400 steps: seeds 2, 3 and 5 end in the
+same solution, seed 1 in the same score, and seeds 4 and 6 diverge after a tie at step 2 or 4.
+Getting there took these fixes:
+
+- Tabu tenure matches Timefold's rule: a tabu set at step i holds through step i + size. It used
+  to expire one step early.
+- List-move tabu values are read before the move runs. Afterwards the source position holds a
+  different value, so routing tabu used to protect the wrong visits and the search cycled.
+- ORIGINAL list change runs in Timefold's order: each value, then each entity's first unpinned
+  index, then right after each value, then unassigned. ORIGINAL list swap visits ordered pairs
+  in both directions.
+- The default construction heuristic is Timefold's default: entities most difficult first,
+  values weakest first.
 
 Construction heuristics are deterministic, so they are compared assignment by assignment
 (bench `ch` mode, `ch:<TYPE>` on employees). The solutions are identical for:

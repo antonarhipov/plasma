@@ -39,7 +39,9 @@ pub enum LocalSearchPickEarly { Never, FirstBestScoreImproving, FirstLastStepSco
 
 @derive(Copy)
 pub struct Construction {
-    kind: ConstructionKind = .FirstFit,
+    /// Timefold's default: entities most difficult first, values weakest first, each falling
+    /// back to declaration order when the model sets no difficulty or strength.
+    kind: ConstructionKind = .WeakestFitDecreasing,
     pick_early: ConstructionPickEarly = .Never,
     term: Termination = Termination {},
 }
@@ -671,9 +673,10 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
             if selected % 256 == 0 && phase_done(mut r, term, mut p, d.score_calc_count) { break }
         }
         let .Some(w) = winner else { continue }
+        let keys = acc.step_keys(d, w.0)
         let undo = d.do_move(w.0)
         step_score = d.score()
-        acc.step_ended(d, w.0, undo, step_score)
+        acc.step_ended(keys, undo, step_score)
         r.step_done(mut p, d, step_score)
         if r.env == .StepAssert { check_score(mut r, mut d, "local search step") }
     }

@@ -88,29 +88,34 @@ Timefold scores all ten (K = 1 to 5 for each problem) identically:
 | 4 | -13252hard/-17medium/-129soft | -124332hard/-6282soft |
 | 5 | -17101hard/-16medium/-337soft | -123994hard/-6093soft |
 
-**Search, default phases, data seeds 2 to 4, 10 s:**
+**Search, default phases, data seeds 1 to 4, 10 s.** Both models declare shift difficulty
+(required skill) and employee strength (skill count), so both default construction heuristics
+are weakest fit decreasing, and local search is late acceptance with random moves on both
+sides. The two runs are different random samples of the same algorithm:
 
 | seed | bloodfold best | bloodfold moves/s | Timefold best | Timefold moves/s |
 |---|---|---|---|---|
-| 2 | 0hard/0medium/-113soft | 277,831 | 0hard/0medium/-113soft | 76,544 |
-| 3 | 0hard/0medium/-71soft | 283,759 | 0hard/0medium/-71soft | 78,367 |
-| 4 | 0hard/0medium/-131soft | 283,025 | 0hard/0medium/-131soft | 76,696 |
+| 1 | 0hard/0medium/-124soft | 266,596 | 0hard/0medium/-67soft | 75,983 |
+| 2 | 0hard/0medium/-140soft | 273,452 | 0hard/0medium/-144soft | 74,746 |
+| 3 | 0hard/0medium/-127soft | 274,352 | 0hard/0medium/-119soft | 75,814 |
+| 4 | 0hard/0medium/-41soft | 232,580 | 0hard/0medium/-44soft | 65,513 |
 
-**Same non-default configuration on both sides:** Timefold's documented tabu search (entity
-tabu size 7, accepted count limit 1000, change and swap moves in `ORIGINAL` selection order),
-`... 10 - K tabu` on both:
+**Same deterministic search on both sides:** Timefold's documented tabu search (entity tabu 7,
+accepted count limit 1000, change and swap moves in `ORIGINAL` selection order), stopped after
+300 local search steps (`... 120 - K tabu 30 14 300`). Moves come in the same order on both
+sides, so the only randomness left is the pick among tied best moves:
 
-| seed | bloodfold best | bloodfold moves/s | Timefold best | Timefold moves/s |
-|---|---|---|---|---|
-| 1 | 0hard/0medium/-139soft | 491,975 | 0hard/0medium/-139soft | 177,771 |
-| 2 | 0hard/0medium/-115soft | 473,567 | 0hard/0medium/-115soft | 166,793 |
-| 3 | 0hard/0medium/-72soft | 485,936 | 0hard/0medium/-72soft | 181,556 |
+| seed | bloodfold best | Timefold best |
+|---|---|---|
+| 1 | 0hard/0medium/-128soft | 0hard/0medium/-128soft |
+| 2 | 0hard/0medium/-320soft | 0hard/0medium/-319soft |
+| 3 | 0hard/0medium/-151soft | 0hard/0medium/-151soft |
 
 ```
 blood run --release bloodfold.bench.employees.main -- 10 dump 1 > roster.txt
 java -cp target/classes:$(cat cp.txt) bench.EmployeeBench 0 score < roster.txt
 blood run --release bloodfold.bench.employees.main -- random 3 > r.txt
 java -cp target/classes:$(cat cp.txt) bench.EmployeeBench 0 score < r.txt
-blood run --release bloodfold.bench.employees.main -- 10 - 1 tabu
-java -cp target/classes:$(cat cp.txt) bench.EmployeeBench 10 - 1 tabu
+blood run --release bloodfold.bench.employees.main -- 120 - 1 tabu 30 14 300
+java -cp target/classes:$(cat cp.txt) bench.EmployeeBench 120 - 1 tabu 30 14 300
 ```
