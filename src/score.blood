@@ -1,0 +1,238 @@
+namespace bloodfold
+
+/// The number of score levels a `Score` can hold.
+pub const MAX_LEVELS: u64 = 6
+
+/// Which score shape a `Score` has. All kinds compare the same way (init first, then levels
+/// left to right); the kind decides how many levels are hard and how the score prints.
+@derive(Copy, std.Eq, std.Hash, std.Show)
+pub enum ScoreKind {
+    Simple,
+    HardSoft,
+    HardMediumSoft,
+    Bendable { hard: u8, soft: u8 },
+    /// Fixed-point HardSoft: levels hold value * 10^scale.
+    HardSoftDecimal { scale: u8 },
+}
+
+pub fn ScoreKind.hard_levels(k: ScoreKind) -> u64 {
+    match k {
+        .Simple => 0,
+        .HardSoft => 1,
+        .HardMediumSoft => 1,
+        .Bendable { hard, soft } => hard.to_u64(),
+        .HardSoftDecimal(_) => 1,
+    }
+}
+
+pub fn ScoreKind.levels(k: ScoreKind) -> u64 {
+    match k {
+        .Simple => 1,
+        .HardSoft => 2,
+        .HardMediumSoft => 3,
+        .Bendable { hard, soft } => hard.to_u64() + soft.to_u64(),
+        .HardSoftDecimal(_) => 2,
+    }
+}
+
+/// A score. `init` is minus the number of unassigned, non-nullable planning variables
+/// (0 once the solution is initialized). Higher is better.
+@derive(Copy, std.Eq, std.Hash)
+pub struct Score { kind: ScoreKind, init: i64, l: [i64; 6] }
+
+pub fn Score.zero(kind: ScoreKind) -> Score { Score { kind, init: 0, l: [0, 0, 0, 0, 0, 0] } }
+
+pub fn Score.simple(n: i64) -> Score { Score { kind: .Simple, init: 0, l: [n, 0, 0, 0, 0, 0] } }
+
+pub fn Score.hard_soft(hard: i64, soft: i64) -> Score {
+    Score { kind: .HardSoft, init: 0, l: [hard, soft, 0, 0, 0, 0] }
+}
+
+pub fn Score.hard_medium_soft(hard: i64, medium: i64, soft: i64) -> Score {
+    Score { kind: .HardMediumSoft, init: 0, l: [hard, medium, soft, 0, 0, 0] }
+}
+
+/// Decimal HardSoft with `scale` fractional digits; `hard` and `soft` are already scaled.
+pub fn Score.hard_soft_decimal(scale: u8, hard: i64, soft: i64) -> Score {
+    Score { kind: .HardSoftDecimal(scale), init: 0, l: [hard, soft, 0, 0, 0, 0] }
+}
+
+/// Bendable score; `levels` lists the hard levels first, then the soft levels.
+pub fn Score.bendable(hard: u8, soft: u8, levels: [i64]) -> Score
+    requires hard.to_u64() + soft.to_u64() <= MAX_LEVELS && levels.len <= MAX_LEVELS
+{
+    let s = Score.zero(.Bendable { hard, soft })
+    for i in 0..levels.len {
+        s.l[i] = levels[i]
+    }
+    s
+}
+
+pub fn Score.of_init(kind: ScoreKind, init: i64) -> Score {
+    let s = Score.zero(kind)
+    s.init = init
+    s
+}
+
+pub fn Score.hard(s: Score) -> i64 { s.l[0] }
+pub fn Score.soft(s: Score) -> i64 { s.l[s.kind.levels() - 1] }
+pub fn Score.medium(s: Score) -> i64 { s.l[1] }
+pub fn Score.level(s: Score, i: u64) -> i64 { s.l[i] }
+
+pub fn Score.add(a: Score, b: Score) -> Score {
+    let r = a
+    r.init = a.init + b.init
+    for i in 0..MAX_LEVELS {
+        r.l[i] = a.l[i] + b.l[i]
+    }
+    r
+}
+
+pub fn Score.sub(a: Score, b: Score) -> Score {
+    let r = a
+    r.init = a.init - b.init
+    for i in 0..MAX_LEVELS {
+        r.l[i] = a.l[i] - b.l[i]
+    }
+    r
+}
+
+pub fn Score.mul(a: Score, k: i64) -> Score {
+    let r = a
+    r.init = a.init * k
+    for i in 0..MAX_LEVELS {
+        r.l[i] = a.l[i] * k
+    }
+    r
+}
+
+pub fn Score.negate(a: Score) -> Score { a.mul(-1) }
+
+/// The same levels, without the init part.
+pub fn Score.without_init(a: Score) -> Score {
+    let r = a
+    r.init = 0
+    r
+}
+
+pub fn Score.with_init(a: Score, init: i64) -> Score {
+    let r = a
+    r.init = init
+    r
+}
+
+pub fn Score.is_initialized(s: Score) -> bool { s.init == 0 }
+
+/// Initialized and no hard level below zero.
+pub fn Score.is_feasible(s: Score) -> bool {
+    if s.init < 0 { return false }
+    for i in 0..s.kind.hard_levels() {
+        if s.l[i] < 0 { return false }
+    }
+    true
+}
+
+pub fn Score.is_zero(s: Score) -> bool {
+    if s.init != 0 { return false }
+    for i in 0..MAX_LEVELS {
+        if s.l[i] != 0 { return false }
+    }
+    true
+}
+
+/// Index of the first level (0-based) that differs, or MAX_LEVELS when only init or nothing differs.
+pub fn Score.first_diff_level(a: Score, b: Score) -> u64 {
+    for i in 0..MAX_LEVELS {
+        if a.l[i] != b.l[i] { return i }
+    }
+    MAX_LEVELS
+}
+
+pub fn Score.cmp_scores(a: Score, b: Score) -> Ordering {
+    if a.init < b.init { return .Less }
+    if a.init > b.init { return .Greater }
+    for i in 0..MAX_LEVELS {
+        if a.l[i] < b.l[i] { return .Less }
+        if a.l[i] > b.l[i] { return .Greater }
+    }
+    .Equal
+}
+
+impl std.Ord for Score {
+    fn cmp(a: Score, b: Score) -> Ordering { a.cmp_scores(b) }
+    fn unordered(v: Score) -> bool { false }
+}
+
+pub fn Score.better_than(a: Score, b: Score) -> bool { a.cmp_scores(b) is .Greater }
+pub fn Score.at_least(a: Score, b: Score) -> bool { !(a.cmp_scores(b) is .Less) }
+
+fn push_decimal(mut out: str, v: i64, scale: u8) {
+    if scale == 0 {
+        out.push_i64(v)
+        return
+    }
+    let neg = v < 0
+    let a = if neg { 0 - v } else { v }
+    let p: i64 = 1
+    for _ in 0..scale.to_u64() { p = p * 10 }
+    if neg { out.push("-") }
+    out.push_i64(a / p)
+    out.push(".")
+    let frac = a % p
+    let digits = std.text.show(frac)
+    for _ in digits.len()..scale.to_u64() { out.push("0") }
+    out.push(digits)
+}
+
+/// Timefold-style text: `-2init/0hard/-5soft`, `0hard/0medium/-3soft`, `-3`,
+/// `[0/0]hard/[-1/-2]soft`, `0hard/-1.50soft`.
+pub fn Score.to_text(s: Score) -> str {
+    let out = ""
+    if s.init != 0 {
+        out.push_i64(s.init)
+        out.push("init/")
+    }
+    match s.kind {
+        .Simple => { out.push_i64(s.l[0]) },
+        .HardSoft => {
+            out.push_i64(s.l[0])
+            out.push("hard/")
+            out.push_i64(s.l[1])
+            out.push("soft")
+        },
+        .HardMediumSoft => {
+            out.push_i64(s.l[0])
+            out.push("hard/")
+            out.push_i64(s.l[1])
+            out.push("medium/")
+            out.push_i64(s.l[2])
+            out.push("soft")
+        },
+        .HardSoftDecimal(scale) => {
+            push_decimal(mut out, s.l[0], scale)
+            out.push("hard/")
+            push_decimal(mut out, s.l[1], scale)
+            out.push("soft")
+        },
+        .Bendable { hard, soft } => {
+            let h = hard.to_u64()
+            let n = h + soft.to_u64()
+            out.push("[")
+            for i in 0..h {
+                if i > 0 { out.push("/") }
+                out.push_i64(s.l[i])
+            }
+            out.push("]hard/[")
+            for i in h..n {
+                if i > h { out.push("/") }
+                out.push_i64(s.l[i])
+            }
+            out.push("]soft")
+        },
+    }
+    out
+}
+
+impl std.Show for Score {
+    fn show(x: Score, mut s: str) { s.push(x.to_text()) }
+}

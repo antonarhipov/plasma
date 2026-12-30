@@ -1,0 +1,225 @@
+namespace bloodfold
+
+/// The value of an unassigned planning variable.
+pub const UNASSIGNED: i64 = -1
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ClassKind { Entity, Fact }
+
+/// A class of problem objects: planning entities (which carry planning variables) or problem
+/// facts. Objects of a class are addressed by index `0..count`.
+pub struct ClassDef<S> {
+    name: str,
+    kind: ClassKind,
+    count: u64,
+    /// Sort key for First Fit Decreasing: bigger is more difficult.
+    difficulty: Option<fn(Sol<S>, i64) -> i64>,
+}
+
+/// A basic planning variable on an entity class. Its values are indices of `range_class`
+/// (a fact class), optionally narrowed per entity by `allowed`.
+pub struct VarDef<S> {
+    name: str,
+    class: u32,
+    range_class: u32,
+    /// Timefold's `allowsUnassigned`: the solver may leave it unassigned.
+    nullable: bool,
+    /// Entity-scoped value range filter: `allowed(sol, entity, value)`.
+    allowed: Option<fn(Sol<S>, i64, i64) -> bool>,
+    /// Sort key for Weakest/Strongest Fit: bigger is stronger.
+    strength: Option<fn(Sol<S>, i64) -> i64>,
+}
+
+/// A shadow variable computed from genuine variables (or earlier shadows) of the same entity.
+pub struct ShadowDef<S> {
+    name: str,
+    class: u32,
+    sources: Vec<u32>,
+    compute: fn(Sol<S>, i64) -> i64,
+}
+
+/// The static description of a planning problem over facts of type `S`.
+pub struct Model<S> {
+    classes: Vec<ClassDef<S>>,
+    vars: Vec<VarDef<S>>,
+    shadows: Vec<ShadowDef<S>>,
+    /// Genuine variable ids per class.
+    class_vars: Vec<Vec<u32>>,
+    /// Shadow ids per genuine variable (shadows to refresh when it changes).
+    var_shadows: Vec<Vec<u32>>,
+}
+
+/// A working solution: the user's facts plus the solver-owned variable values.
+pub struct Sol<S> {
+    facts: S,
+    /// `vars[var][entity]` is a value index or `UNASSIGNED`.
+    vars: Vec<Vec<i64>>,
+    /// `shadows[shadow][entity]`.
+    shadows: Vec<Vec<i64>>,
+    /// `pinned[class][entity]`: pinned entities are never changed by the solver.
+    pinned: Vec<Vec<bool>>,
+    counts: Vec<u64>,
+}
+
+pub fn Model.new<S>() -> Model<S> {
+    Model<S> { classes: [], vars: [], shadows: [], class_vars: [], var_shadows: [] }
+}
+
+fn Model.add_class<S>(mut m: Model<S>, name: str, kind: ClassKind, count: u64) -> u32 {
+    m.classes.push(ClassDef<S> { name: name.clone(), kind, count, difficulty: .None })
+    m.class_vars.push([])
+    (m.classes.len() - 1).to_u32()
+}
+
+/// Declares a planning entity class with `count` entities; returns its class id.
+pub fn Model.entity<S>(mut m: Model<S>, name: str, count: u64) -> u32 {
+    m.add_class(name, .Entity, count)
+}
+
+/// Declares a problem fact class with `count` facts; returns its class id.
+pub fn Model.fact<S>(mut m: Model<S>, name: str, count: u64) -> u32 {
+    m.add_class(name, .Fact, count)
+}
+
+/// Declares a basic planning variable; returns its variable id.
+pub fn Model.var<S>(mut m: Model<S>, name: str, class: u32, range_class: u32) -> u32 {
+    m.vars.push(VarDef<S> { name: name.clone(), class, range_class, nullable: false, allowed: .None, strength: .None })
+    m.var_shadows.push([])
+    let id = (m.vars.len() - 1).to_u32()
+    m.class_vars[class.to_u64()].push(id)
+    id
+}
+
+/// Declares a planning variable that may stay unassigned.
+pub fn Model.nullable_var<S>(mut m: Model<S>, name: str, class: u32, range_class: u32) -> u32 {
+    let id = m.var(name, class, range_class)
+    m.vars[id.to_u64()].nullable = true
+    id
+}
+
+pub fn Model.set_allowed<S>(mut m: Model<S>, var: u32, f: fn(Sol<S>, i64, i64) -> bool) {
+    m.vars[var.to_u64()].allowed = .Some(f)
+}
+
+pub fn Model.set_strength<S>(mut m: Model<S>, var: u32, f: fn(Sol<S>, i64) -> i64) {
+    m.vars[var.to_u64()].strength = .Some(f)
+}
+
+pub fn Model.set_difficulty<S>(mut m: Model<S>, class: u32, f: fn(Sol<S>, i64) -> i64) {
+    m.classes[class.to_u64()].difficulty = .Some(f)
+}
+
+/// Declares a shadow variable on `class`, recomputed whenever one of `sources` changes
+/// (genuine variable ids of the same class).
+pub fn Model.shadow<S>(mut m: Model<S>, name: str, class: u32, sources: Vec<u32>, compute: fn(Sol<S>, i64) -> i64) -> u32 {
+    let id = m.shadows.len().to_u32()
+    for v in sources {
+        m.var_shadows[v.to_u64()].push(id)
+    }
+    m.shadows.push(ShadowDef<S> { name: name.clone(), class, sources: sources.clone(), compute })
+    id
+}
+
+pub fn Model.class_count<S>(m: Model<S>, class: u32) -> u64 { m.classes[class.to_u64()].count }
+pub fn Model.var_class<S>(m: Model<S>, var: u32) -> u32 { m.vars[var.to_u64()].class }
+pub fn Model.var_count<S>(m: Model<S>) -> u64 { m.vars.len() }
+pub fn Model.value_count<S>(m: Model<S>, var: u32) -> u64 {
+    m.classes[m.vars[var.to_u64()].range_class.to_u64()].count
+}
+
+pub fn Model.find_class<S>(m: Model<S>, name: str) -> Option<u32> {
+    for i in 0..m.classes.len() {
+        if m.classes[i].name == name { return .Some(i.to_u32()) }
+    }
+    .None
+}
+
+pub fn Model.find_var<S>(m: Model<S>, name: str) -> Option<u32> {
+    for i in 0..m.vars.len() {
+        if m.vars[i].name == name { return .Some(i.to_u32()) }
+    }
+    .None
+}
+
+/// A fresh, fully unassigned solution for the model.
+pub fn Sol.new<S>(m: Model<S>, move facts: S) -> Sol<S> {
+    let vars: Vec<Vec<i64>> = []
+    for v in m.vars {
+        vars.push(Vec.filled<i64>(m.classes[v.class.to_u64()].count, UNASSIGNED))
+    }
+    let shadows: Vec<Vec<i64>> = []
+    for sh in m.shadows {
+        shadows.push(Vec.filled<i64>(m.classes[sh.class.to_u64()].count, 0))
+    }
+    let pinned: Vec<Vec<bool>> = []
+    let counts: Vec<u64> = []
+    for c in m.classes {
+        pinned.push(Vec.filled<bool>(c.count, false))
+        counts.push(c.count)
+    }
+    Sol<S> { facts, vars, shadows, pinned, counts }
+}
+
+/// The value of planning variable `var` on `entity`, or `UNASSIGNED`.
+pub fn Sol.val<S>(s: Sol<S>, var: u32, entity: i64) -> i64 {
+    s.vars[var.to_u64()][entity.to_u64()]
+}
+
+/// The value of shadow variable `shadow` on `entity`.
+pub fn Sol.shadow<S>(s: Sol<S>, shadow: u32, entity: i64) -> i64 {
+    s.shadows[shadow.to_u64()][entity.to_u64()]
+}
+
+pub fn Sol.is_assigned<S>(s: Sol<S>, var: u32, entity: i64) -> bool {
+    s.vars[var.to_u64()][entity.to_u64()] != UNASSIGNED
+}
+
+pub fn Sol.count<S>(s: Sol<S>, class: u32) -> u64 { s.counts[class.to_u64()] }
+
+pub fn Sol.is_pinned<S>(s: Sol<S>, class: u32, entity: i64) -> bool {
+    s.pinned[class.to_u64()][entity.to_u64()]
+}
+
+/// Pins (or unpins) an entity: the solver never changes a pinned entity's variables.
+pub fn Sol.pin<S>(mut s: Sol<S>, class: u32, entity: i64, pinned: bool) {
+    s.pinned[class.to_u64()][entity.to_u64()] = pinned
+}
+
+/// Sets a variable directly, without telling any score calculator. For building inputs and
+/// for tests; the solver uses `Director.set`.
+pub fn Sol.assign<S>(mut s: Sol<S>, var: u32, entity: i64, value: i64) {
+    s.vars[var.to_u64()][entity.to_u64()] = value
+}
+
+/// True when every genuine variable of the entity is assigned.
+pub fn Sol.entity_assigned<S>(s: Sol<S>, m: Model<S>, class: u32, entity: i64) -> bool {
+    for v in m.class_vars[class.to_u64()] {
+        if s.vars[v.to_u64()][entity.to_u64()] == UNASSIGNED { return false }
+    }
+    true
+}
+
+/// Minus the number of unassigned non-nullable variables.
+pub fn Sol.init_score<S>(s: Sol<S>, m: Model<S>) -> i64 {
+    let n: i64 = 0
+    for vi in 0..m.vars.len() {
+        if !m.vars[vi].nullable {
+            for x in s.vars[vi] {
+                if x == UNASSIGNED { n -= 1 }
+            }
+        }
+    }
+    n
+}
+
+/// Recomputes every shadow variable of every entity (in declaration order).
+pub fn Sol.refresh_all_shadows<S>(mut s: Sol<S>, m: Model<S>) {
+    for si in 0..m.shadows.len() {
+        let f = m.shadows[si].compute
+        let n = s.counts[m.shadows[si].class.to_u64()]
+        for e in 0..n {
+            let v = f(s, e.to_i64())
+            s.shadows[si][e] = v
+        }
+    }
+}

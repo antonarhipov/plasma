@@ -1,0 +1,164 @@
+namespace bloodfold
+
+@derive(Copy, std.Eq, std.Show)
+pub enum SelectorKind { Change, Swap, PillarChange, PillarSwap }
+
+/// One move selector of a local search phase, picked at random in proportion to `weight`.
+/// `var` / `class` restrict it to one variable / entity class (-1: any).
+@derive(Copy)
+pub struct Selector {
+    kind: SelectorKind,
+    weight: u64 = 1,
+    var: i64 = -1,
+    class: i64 = -1,
+    /// Upper bound on sub-pillar size for pillar moves (0: no bound).
+    max_pillar: u64 = 0,
+}
+
+pub fn Selector.change() -> Selector { Selector { kind: .Change } }
+pub fn Selector.swap() -> Selector { Selector { kind: .Swap } }
+pub fn Selector.pillar_change() -> Selector { Selector { kind: .PillarChange } }
+pub fn Selector.pillar_swap() -> Selector { Selector { kind: .PillarSwap } }
+
+/// Entities the solver may change, per class.
+pub struct Movable { ents: Vec<Vec<i64>> }
+
+pub fn Movable.of<S, C>(d: Director<S, C>) -> Movable {
+    let ents: Vec<Vec<i64>> = []
+    for ci in 0..d.model.classes.len() {
+        let list: Vec<i64> = []
+        if d.model.classes[ci].kind == .Entity && !d.model.class_vars[ci].is_empty() {
+            for e in 0..d.model.classes[ci].count {
+                if !d.sol.pinned[ci][e] { list.push(e.to_i64()) }
+            }
+        }
+        ents.push(list)
+    }
+    Movable { ents }
+}
+
+fn pick_var<S, C>(d: Director<S, C>, mv: Movable, sel: Selector, mut rng: std.rand.Rng) -> i64 {
+    if sel.var >= 0 { return sel.var }
+    let n = d.model.vars.len()
+    if n == 0 { return -1 }
+    // Try random variables until one has a movable entity.
+    for _ in 0..8 {
+        let v = rng.below(n)
+        let c = d.model.vars[v].class
+        if sel.class >= 0 && c.to_i64() != sel.class { continue }
+        if !mv.ents[c.to_u64()].is_empty() { return v.to_i64() }
+    }
+    for v in 0..n {
+        let c = d.model.vars[v].class
+        if sel.class >= 0 && c.to_i64() != sel.class { continue }
+        if !mv.ents[c.to_u64()].is_empty() { return v.to_i64() }
+    }
+    -1
+}
+
+fn pick_class(mv: Movable, sel: Selector, min_size: u64, mut rng: std.rand.Rng) -> i64 {
+    if sel.class >= 0 {
+        return if mv.ents[sel.class.to_u64()].len() >= min_size { sel.class } else { -1 }
+    }
+    let n = mv.ents.len()
+    if n == 0 { return -1 }
+    let start = rng.below(n)
+    for k in 0..n {
+        let c = (start + k) % n
+        if mv.ents[c].len() >= min_size { return c.to_i64() }
+    }
+    -1
+}
+
+fn random_value<S, C>(d: Director<S, C>, var: u32, mut rng: std.rand.Rng) -> i64 {
+    let n = d.model.value_count(var)
+    let nullable = d.model.vars[var.to_u64()].nullable
+    let span = if nullable { n + 1 } else { n }
+    if span == 0 { return UNASSIGNED }
+    let x = rng.below(span)
+    if x == n { UNASSIGNED } else { x.to_i64() }
+}
+
+fn rand_elem(xs: Vec<i64>, mut rng: std.rand.Rng) -> i64 { xs[rng.below(xs.len())] }
+
+/// Entities of the movable list that share every listed variable's value with `e`.
+fn pillar_of<S, C>(d: Director<S, C>, list: Vec<i64>, vars: Vec<u32>, e: i64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for x in list {
+        let same = true
+        for v in vars {
+            if d.sol.val(v, x) != d.sol.val(v, e) { same = false }
+        }
+        if same { out.push(x) }
+    }
+    out
+}
+
+/// A random sub-pillar of size 1..=min(len, max).
+fn sub_pillar(move p: Vec<i64>, max: u64, mut rng: std.rand.Rng) -> Vec<i64> {
+    let cap = if max > 0 { std.num.min(max, p.len()) } else { p.len() }
+    let size = 1 + rng.below(cap)
+    rng.shuffle(mut p)
+    p.truncate(size)
+    p
+}
+
+/// Generates one random move for `sel`, or `.None` when it found no doable one.
+pub fn Selector.random_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: std.rand.Rng) -> Option<Move> {
+    for _ in 0..10 {
+        let m: Option<Move> = match sel.kind {
+            .Change => {
+                let v = pick_var(d, mv, sel, mut rng)
+                if v < 0 { return .None }
+                let var = v.to_u32()
+                let e = rand_elem(mv.ents[d.model.vars[v.to_u64()].class.to_u64()], mut rng)
+                .Some(Move.change(var, e, random_value(d, var, mut rng)))
+            },
+            .Swap => {
+                let c = pick_class(mv, sel, 2, mut rng)
+                if c < 0 { return .None }
+                let list = mv.ents[c.to_u64()]
+                let a = rand_elem(list, mut rng)
+                let b = rand_elem(list, mut rng)
+                .Some(Move.swap(c.to_u32(), a, b))
+            },
+            .PillarChange => {
+                let v = pick_var(d, mv, sel, mut rng)
+                if v < 0 { return .None }
+                let var = v.to_u32()
+                let list = mv.ents[d.model.vars[v.to_u64()].class.to_u64()]
+                let e = rand_elem(list, mut rng)
+                let p = sub_pillar(pillar_of(d, list, [var], e), sel.max_pillar, mut rng)
+                .Some(.PillarChange { var, ents: p, to: random_value(d, var, mut rng) })
+            },
+            .PillarSwap => {
+                let c = pick_class(mv, sel, 2, mut rng)
+                if c < 0 { return .None }
+                let list = mv.ents[c.to_u64()]
+                let vars = d.model.class_vars[c.to_u64()].clone()
+                let a = rand_elem(list, mut rng)
+                let b = rand_elem(list, mut rng)
+                let pa = sub_pillar(pillar_of(d, list, vars, a), sel.max_pillar, mut rng)
+                let pb = sub_pillar(pillar_of(d, list, vars, b), sel.max_pillar, mut rng)
+                .Some(.PillarSwap { class: c.to_u32(), a: pa, b: pb })
+            },
+        }
+        if m is .Some(x) {
+            if d.is_doable(x) { return m }
+        }
+    }
+    .None
+}
+
+/// Picks a selector by weight.
+pub fn pick_selector(sels: Vec<Selector>, mut rng: std.rand.Rng) -> Selector {
+    let total: u64 = 0
+    for s in sels { total += s.weight }
+    let x = rng.below(std.num.max(total, 1))
+    let acc: u64 = 0
+    for s in sels {
+        acc += s.weight
+        if x < acc { return s }
+    }
+    sels[0]
+}

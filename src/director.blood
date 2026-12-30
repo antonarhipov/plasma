@@ -1,0 +1,256 @@
+namespace bloodfold
+
+/// A score calculator. The director tells it about every entity change: `before_entity` with the
+/// old values still in place, then `after_entity` with the new ones. `score` excludes `init`.
+pub trait ScoreCalc<S> {
+    fn reset(mut c: Self, m: Model<S>, s: Sol<S>);
+    fn before_entity(mut c: Self, m: Model<S>, s: Sol<S>, class: u32, e: i64);
+    fn after_entity(mut c: Self, m: Model<S>, s: Sol<S>, class: u32, e: i64);
+    fn score(mut c: Self, m: Model<S>, s: Sol<S>) -> Score;
+}
+
+/// Timefold's EasyScoreCalculator: recomputes the whole score from scratch.
+pub struct EasyCalc<S> { f: fn(Sol<S>) -> Score }
+
+pub fn EasyCalc.new<S>(f: fn(Sol<S>) -> Score) -> EasyCalc<S> { EasyCalc<S> { f } }
+
+impl<S> ScoreCalc<S> for EasyCalc<S> {
+    fn reset(mut c: EasyCalc<S>, m: Model<S>, s: Sol<S>) {}
+    fn before_entity(mut c: EasyCalc<S>, m: Model<S>, s: Sol<S>, class: u32, e: i64) {}
+    fn after_entity(mut c: EasyCalc<S>, m: Model<S>, s: Sol<S>, class: u32, e: i64) {}
+    fn score(mut c: EasyCalc<S>, m: Model<S>, s: Sol<S>) -> Score {
+        let f = c.f
+        f(s)
+    }
+}
+
+/// Owns the working solution and keeps the score calculator in step with every change.
+pub struct Director<S, C> {
+    model: Model<S>,
+    sol: Sol<S>,
+    calc: C,
+    init: i64,
+    score_calc_count: u64,
+}
+
+pub fn Director.new<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C) -> Director<S, C> {
+    let d = Director<S, C> { model, sol, calc, init: 0, score_calc_count: 0 }
+    d.reset()
+    d
+}
+
+/// Recomputes shadows, the init score and the calculator state from scratch.
+pub fn Director.reset<S, C: ScoreCalc<S>>(mut d: Director<S, C>) {
+    d.sol.refresh_all_shadows(d.model)
+    d.init = d.sol.init_score(d.model)
+    d.calc.reset(d.model, d.sol)
+}
+
+pub fn Director.score<S, C: ScoreCalc<S>>(mut d: Director<S, C>) -> Score {
+    d.score_calc_count += 1
+    d.calc.score(d.model, d.sol).with_init(d.init)
+}
+
+pub fn Director.val<S, C>(d: Director<S, C>, var: u32, e: i64) -> i64 { d.sol.val(var, e) }
+
+fn Director.refresh_shadows<S, C>(mut d: Director<S, C>, var: u32, e: i64) {
+    let ids = d.model.var_shadows[var.to_u64()].clone()
+    for sid in ids {
+        let f = d.model.shadows[sid.to_u64()].compute
+        let v = f(d.sol, e)
+        d.sol.shadows[sid.to_u64()][e.to_u64()] = v
+    }
+}
+
+/// Writes a value without notifying the calculator (the caller brackets it).
+fn Director.write<S, C>(mut d: Director<S, C>, var: u32, e: i64, value: i64) {
+    let old = d.sol.vars[var.to_u64()][e.to_u64()]
+    if old == value { return }
+    if !d.model.vars[var.to_u64()].nullable {
+        if old == UNASSIGNED { d.init += 1 }
+        if value == UNASSIGNED { d.init -= 1 }
+    }
+    d.sol.vars[var.to_u64()][e.to_u64()] = value
+    d.refresh_shadows(var, e)
+}
+
+pub fn Director.before<S, C: ScoreCalc<S>>(mut d: Director<S, C>, class: u32, e: i64) {
+    d.calc.before_entity(d.model, d.sol, class, e)
+}
+
+pub fn Director.after<S, C: ScoreCalc<S>>(mut d: Director<S, C>, class: u32, e: i64) {
+    d.calc.after_entity(d.model, d.sol, class, e)
+}
+
+/// Changes one planning variable and updates the score calculator.
+pub fn Director.set<S, C: ScoreCalc<S>>(mut d: Director<S, C>, var: u32, e: i64, value: i64) {
+    if d.sol.vars[var.to_u64()][e.to_u64()] == value { return }
+    let class = d.model.vars[var.to_u64()].class
+    d.before(class, e)
+    d.write(var, e, value)
+    d.after(class, e)
+}
+
+/// Is `value` in the value range of `var` for entity `e`?
+pub fn Director.allowed<S, C>(d: Director<S, C>, var: u32, e: i64, value: i64) -> bool {
+    if value == UNASSIGNED { return d.model.vars[var.to_u64()].nullable }
+    if value < 0 || value.to_u64() >= d.model.value_count(var) { return false }
+    if d.model.vars[var.to_u64()].allowed is .Some(f) { return f(d.sol, e, value) }
+    true
+}
+
+// ---------------------------------------------------------------------------------------------
+// Moves
+
+/// A change to the working solution. Every move has an undo move (see `Director.do_move`).
+pub enum Move {
+    /// Assign `to` to `var` of entity `e`.
+    Change { var: u32, e: i64, to: i64 },
+    /// Swap all genuine variable values of entities `a` and `b` (same class).
+    Swap { class: u32, a: i64, b: i64 },
+    /// Assign `to` to `var` of every entity in `ents`.
+    PillarChange { var: u32, ents: Vec<i64>, to: i64 },
+    /// Give pillar `a` the values of pillar `b` and vice versa (all genuine variables of the class).
+    PillarSwap { class: u32, a: Vec<i64>, b: Vec<i64> },
+    /// Several moves in order (cartesian products, composite moves).
+    Multi { moves: Vec<Move> },
+}
+
+pub fn Move.change(var: u32, e: i64, to: i64) -> Move { .Change { var, e, to } }
+pub fn Move.swap(class: u32, a: i64, b: i64) -> Move { .Swap { class, a, b } }
+
+pub fn Move.to_text(m: Move) -> str {
+    match m {
+        .Change { var, e, to } => "change(v$var e$e -> $to)",
+        .Swap { class, a, b } => "swap(c$class $a <-> $b)",
+        .PillarChange { var, ents, to } => "pillar_change(v$var ${ents.len()} ents -> $to)",
+        .PillarSwap { class, a, b } => "pillar_swap(c$class ${a.len()} <-> ${b.len()})",
+        .Multi { moves } => {
+            let out = "multi["
+            for i in 0..moves.len() {
+                if i > 0 { out.push(", ") }
+                out.push(moves[i].to_text())
+            }
+            out.push("]")
+            out
+        },
+    }
+}
+
+/// Can the move run and change something, respecting pinning and value ranges?
+pub fn Director.is_doable<S, C>(d: Director<S, C>, m: Move) -> bool {
+    match m {
+        .Change { var, e, to } => {
+            let class = d.model.vars[var.to_u64()].class
+            !d.sol.is_pinned(class, e) && d.sol.val(var, e) != to && d.allowed(var, e, to)
+        },
+        .Swap { class, a, b } => {
+            if a == b || d.sol.is_pinned(class, a) || d.sol.is_pinned(class, b) { return false }
+            let differs = false
+            for v in d.model.class_vars[class.to_u64()] {
+                let va = d.sol.val(v, a)
+                let vb = d.sol.val(v, b)
+                if va != vb {
+                    differs = true
+                    if !d.allowed(v, a, vb) || !d.allowed(v, b, va) { return false }
+                }
+            }
+            differs
+        },
+        .PillarChange { var, ents, to } => {
+            if ents.is_empty() { return false }
+            let class = d.model.vars[var.to_u64()].class
+            for e in ents {
+                if d.sol.is_pinned(class, e) || !d.allowed(var, e, to) { return false }
+            }
+            d.sol.val(var, ents[0]) != to
+        },
+        .PillarSwap { class, a, b } => {
+            if a.is_empty() || b.is_empty() { return false }
+            let differs = false
+            for v in d.model.class_vars[class.to_u64()] {
+                let va = d.sol.val(v, a[0])
+                let vb = d.sol.val(v, b[0])
+                if va != vb {
+                    differs = true
+                    for e in a {
+                        if d.sol.is_pinned(class, e) || !d.allowed(v, e, vb) { return false }
+                    }
+                    for e in b {
+                        if d.sol.is_pinned(class, e) || !d.allowed(v, e, va) { return false }
+                    }
+                }
+            }
+            differs
+        },
+        .Multi { moves } => {
+            for x in moves {
+                if !d.is_doable(x) { return false }
+            }
+            !moves.is_empty()
+        },
+    }
+}
+
+/// Runs a move and returns the move that undoes it.
+pub fn Director.do_move<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: Move) -> Move {
+    match m {
+        .Change { var, e, to } => {
+            let old = d.sol.val(var, e)
+            d.set(var, e, to)
+            .Change { var, e, to: old }
+        },
+        .Swap { class, a, b } => {
+            d.before(class, a)
+            d.before(class, b)
+            let vars = d.model.class_vars[class.to_u64()].clone()
+            for v in vars {
+                let va = d.sol.val(v, a)
+                let vb = d.sol.val(v, b)
+                d.write(v, a, vb)
+                d.write(v, b, va)
+            }
+            d.after(class, a)
+            d.after(class, b)
+            .Swap { class, a, b }
+        },
+        .PillarChange { var, ents, to } => {
+            let class = d.model.vars[var.to_u64()].class
+            let old = d.sol.val(var, ents[0])
+            for e in ents { d.before(class, e) }
+            for e in ents { d.write(var, e, to) }
+            for e in ents { d.after(class, e) }
+            .PillarChange { var, ents: ents.clone(), to: old }
+        },
+        .PillarSwap { class, a, b } => {
+            for e in a { d.before(class, e) }
+            for e in b { d.before(class, e) }
+            let vars = d.model.class_vars[class.to_u64()].clone()
+            for v in vars {
+                let va = d.sol.val(v, a[0])
+                let vb = d.sol.val(v, b[0])
+                for e in a { d.write(v, e, vb) }
+                for e in b { d.write(v, e, va) }
+            }
+            for e in a { d.after(class, e) }
+            for e in b { d.after(class, e) }
+            .PillarSwap { class, a: a.clone(), b: b.clone() }
+        },
+        .Multi { moves } => {
+            let undos: Vec<Move> = []
+            for x in moves {
+                undos.push(d.do_move(x))
+            }
+            undos.reverse()
+            .Multi { moves: undos }
+        },
+    }
+}
+
+/// Runs the move, reads the score and undoes it.
+pub fn Director.evaluate<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: Move) -> Score {
+    let undo = d.do_move(m)
+    let s = d.score()
+    let _ = d.do_move(undo)
+    s
+}

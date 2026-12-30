@@ -1,0 +1,514 @@
+namespace bloodfold
+
+@derive(Copy, std.Eq, std.Show)
+pub enum EnvMode {
+    /// Seeded and deterministic (the default).
+    Reproducible,
+    /// Reproducible, plus: after every evaluated move, check the incremental score against a
+    /// full recalculation, and check that undoing a move restores the score.
+    FullAssert,
+    /// Reproducible, plus the full recalculation check once per step.
+    StepAssert,
+}
+
+/// Construction heuristic kinds (Timefold's `constructionHeuristicType`).
+@derive(Copy, std.Eq, std.Show)
+pub enum ConstructionKind {
+    FirstFit,
+    FirstFitDecreasing,
+    WeakestFit,
+    WeakestFitDecreasing,
+    StrongestFit,
+    StrongestFitDecreasing,
+    AllocateToValueFromQueue,
+    CheapestInsertion,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ConstructionPickEarly {
+    Never,
+    FirstNonDeterioratingScore,
+    FirstFeasibleScore,
+    FirstFeasibleScoreOrNonDeterioratingHard,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum LocalSearchPickEarly { Never, FirstBestScoreImproving, FirstLastStepScoreImproving }
+
+@derive(Copy)
+pub struct Construction {
+    kind: ConstructionKind = .FirstFit,
+    pick_early: ConstructionPickEarly = .Never,
+    term: Termination = Termination {},
+}
+
+pub struct LocalSearch {
+    acceptor: Acceptor = .LateAcceptance(400),
+    accepted_count_limit: u64 = 1,
+    pick_early: LocalSearchPickEarly = .Never,
+    selectors: Vec<Selector> = [],
+    term: Termination = Termination {},
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ExhaustiveKind { BruteForce, BranchAndBound }
+
+@derive(Copy)
+pub struct Exhaustive {
+    kind: ExhaustiveKind = .BranchAndBound,
+    term: Termination = Termination {},
+}
+
+pub enum Phase {
+    Construction { c: Construction },
+    LocalSearch { ls: LocalSearch },
+    Exhaustive { ex: Exhaustive },
+}
+
+pub struct SolverConfig<S> {
+    phases: Vec<Phase> = [],
+    term: Termination = Termination {},
+    seed: u64 = 0,
+    env: EnvMode = .Reproducible,
+    /// Called with every new best solution (Timefold's best solution event).
+    on_best: Option<fn(Sol<S>, Score)> = .None,
+}
+
+/// The default: First Fit, then Late Acceptance with change and swap moves.
+pub fn default_phases() -> Vec<Phase> {
+    [
+        .Construction(Construction {}),
+        .LocalSearch(LocalSearch { selectors: [Selector.change(), Selector.swap()] }),
+    ]
+}
+
+@derive(Copy, std.Show)
+pub struct Stats {
+    spent_ms: u64,
+    best_ms: u64,
+    steps: u64,
+    moves: u64,
+    score_calcs: u64,
+    corruptions: u64,
+}
+
+/// The outcome of a solve: the best solution found, with its model and calculator.
+pub struct Solved<S, C> {
+    model: Model<S>,
+    sol: Sol<S>,
+    calc: C,
+    score: Score,
+    stats: Stats,
+    corruption_note: str,
+}
+
+/// Mutable state shared by all phases of one solve.
+pub struct Run<S> {
+    term: Termination,
+    p: Progress,
+    best: Score,
+    best_vars: Vec<Vec<i64>>,
+    rng: std.rand.Rng,
+    env: EnvMode,
+    corruptions: u64,
+    note: str,
+    on_best: Option<fn(Sol<S>, Score)>,
+}
+
+fn now() -> u64 { std.perf.now_ns() }
+
+fn Run.terminated<S>(r: Run<S>, calcs: u64) -> bool {
+    r.term.reached(r.p, now(), calcs)
+}
+
+fn phase_done<S>(r: Run<S>, t: Termination, p: Progress, calcs: u64) -> bool {
+    let n = now()
+    r.term.reached(r.p, n, calcs) || t.reached(p, n, calcs)
+}
+
+/// Records a step; saves the working solution when it beats the best.
+fn Run.step_done<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, d: Director<S, C>, score: Score) {
+    r.p.steps += 1
+    p.steps += 1
+    if score.better_than(p.best) {
+        p.best = score
+        p.best_step = p.steps
+        p.best_ns = now()
+    }
+    if score.better_than(r.best) {
+        r.best = score
+        r.best_vars = d.sol.vars.clone()
+        r.p.best = score
+        r.p.best_step = r.p.steps
+        r.p.best_ns = now()
+        if r.on_best is .Some(f) { f(d.sol, score) }
+    }
+}
+
+fn Run.note_corruption<S>(mut r: Run<S>, what: str, expected: Score, got: Score) {
+    r.corruptions += 1
+    if r.note.is_empty() {
+        r.note = "$what: incremental ${got} but full recalculation ${expected}"
+    }
+}
+
+/// Compares the calculator's score with one from a freshly reset calculator.
+fn check_score<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, what: str) {
+    let incremental = d.score()
+    d.reset()
+    let full = d.score()
+    if incremental != full { r.note_corruption(what, full, incremental) }
+}
+
+fn Run.evaluate<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, mut d: Director<S, C>, m: Move) -> Score {
+    r.p.moves += 1
+    p.moves += 1
+    if r.env == .FullAssert {
+        let before = d.score()
+        let undo = d.do_move(m)
+        let s = d.score()
+        check_score(mut r, mut d, "after move ${m.to_text()}")
+        let _ = d.do_move(undo)
+        let after = d.score()
+        if after != before { r.note_corruption("undo of ${m.to_text()}", before, after) }
+        return s
+    }
+    d.evaluate(m)
+}
+
+/// Solves from the given solution (already-assigned variables are kept as a starting point).
+pub fn solve<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C, cfg: SolverConfig<S>) -> Solved<S, C> {
+    let d = Director.new(move model, move sol, move calc)
+    let start = d.score()
+    let r = Run<S> {
+        term: cfg.term,
+        p: Progress.start(now(), 0, start),
+        best: start,
+        best_vars: d.sol.vars.clone(),
+        rng: std.rand.seeded(cfg.seed),
+        env: cfg.env,
+        corruptions: 0,
+        note: "",
+        on_best: cfg.on_best,
+    }
+    if r.on_best is .Some(f) { f(d.sol, start) }
+    let phases = if cfg.phases.is_empty() { default_phases() } else { cfg.phases.clone() }
+    for ph in phases {
+        if r.terminated(d.score_calc_count) { break }
+        match ph {
+            .Construction(c) => construct(mut r, mut d, c),
+            .LocalSearch(ls) => local_search(mut r, mut d, ls),
+            .Exhaustive(ex) => exhaustive(mut r, mut d, ex),
+        }
+    }
+    // Restore the best solution into the director.
+    if d.sol.vars != r.best_vars {
+        d.sol.vars = r.best_vars.clone()
+        d.reset()
+    }
+    let score = d.score()
+    let end = now()
+    let stats = Stats {
+        spent_ms: (end - r.p.start_ns) / 1000000,
+        best_ms: (r.p.best_ns - r.p.start_ns) / 1000000,
+        steps: r.p.steps,
+        moves: r.p.moves,
+        score_calcs: d.score_calc_count,
+        corruptions: r.corruptions,
+    }
+    let note = r.note.clone()
+    let Director { model, sol, calc, .. } = move d
+    Solved<S, C> { model, sol, calc, score, stats, corruption_note: note }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Construction heuristics
+
+/// An entity that still has unassigned variables.
+@derive(Copy)
+struct Pending { class: u32, e: i64 }
+
+fn pending_entities<S, C>(d: Director<S, C>, kind: ConstructionKind) -> Vec<Pending> {
+    let out: Vec<Pending> = []
+    for ci in 0..d.model.classes.len() {
+        if d.model.classes[ci].kind != .Entity || d.model.class_vars[ci].is_empty() { continue }
+        for e in 0..d.model.classes[ci].count {
+            if d.sol.pinned[ci][e] { continue }
+            let open = false
+            for v in d.model.class_vars[ci] {
+                if d.sol.vars[v.to_u64()][e] == UNASSIGNED { open = true }
+            }
+            if open { out.push(Pending { class: ci.to_u32(), e: e.to_i64() }) }
+        }
+    }
+    let decreasing = kind == .FirstFitDecreasing || kind == .WeakestFitDecreasing || kind == .StrongestFitDecreasing
+    if decreasing {
+        // Stable sort by difficulty, most difficult first.
+        let keyed: Vec<(i64, u64)> = []
+        for i in 0..out.len() {
+            let p = out[i]
+            let k = if d.model.classes[p.class.to_u64()].difficulty is .Some(f) { f(d.sol, p.e) } else { 0 }
+            keyed.push((0 - k, i))
+        }
+        keyed.sort()
+        let sorted: Vec<Pending> = []
+        for kv in keyed { sorted.push(out[kv.1]) }
+        return sorted
+    }
+    out
+}
+
+/// Candidate values of `var` for entity `e`, in the order the heuristic tries them.
+fn candidate_values<S, C>(d: Director<S, C>, var: u32, e: i64, kind: ConstructionKind) -> Vec<i64> {
+    let vals: Vec<i64> = []
+    let n = d.model.value_count(var)
+    for x in 0..n {
+        if d.allowed(var, e, x.to_i64()) { vals.push(x.to_i64()) }
+    }
+    let weakest = kind == .WeakestFit || kind == .WeakestFitDecreasing
+    let strongest = kind == .StrongestFit || kind == .StrongestFitDecreasing
+    if weakest || strongest {
+        if d.model.vars[var.to_u64()].strength is .Some(f) {
+            let keyed: Vec<(i64, i64)> = []
+            for x in vals {
+                let k = f(d.sol, x)
+                keyed.push((if strongest { 0 - k } else { k }, x))
+            }
+            keyed.sort()
+            vals.clear()
+            for kv in keyed { vals.push(kv.1) }
+        }
+    }
+    if d.model.vars[var.to_u64()].nullable { vals.push(UNASSIGNED) }
+    vals
+}
+
+/// The cartesian product of change moves over the entity's unassigned variables.
+fn entity_moves<S, C>(d: Director<S, C>, p: Pending, kind: ConstructionKind) -> Vec<Move> {
+    let combos: Vec<Vec<Move>> = [[]]
+    for v in d.model.class_vars[p.class.to_u64()] {
+        if d.sol.val(v, p.e) != UNASSIGNED { continue }
+        let vals = candidate_values(d, v, p.e, kind)
+        let next: Vec<Vec<Move>> = []
+        for c in combos {
+            for x in vals {
+                let m = c.clone()
+                m.push(Move.change(v, p.e, x))
+                next.push(m)
+            }
+        }
+        combos = next
+    }
+    let out: Vec<Move> = []
+    for c in move combos {
+        if c.len() == 1 {
+            out.push(c[0].clone())
+        } else if c.len() > 1 {
+            out.push(.Multi { moves: c })
+        }
+    }
+    out
+}
+
+fn pick_early_hit(pe: ConstructionPickEarly, s: Score, last: Score) -> bool {
+    match pe {
+        .Never => false,
+        .FirstNonDeterioratingScore => s.without_init().at_least(last.without_init()),
+        .FirstFeasibleScore => s.without_init().is_feasible(),
+        .FirstFeasibleScoreOrNonDeterioratingHard => {
+            s.without_init().is_feasible() || s.l[0] >= last.l[0]
+        },
+    }
+}
+
+/// Picks the best move of `moves` (first best on ties), honouring pick-early.
+fn best_of<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, mut d: Director<S, C>, moves: Vec<Move>, pe: ConstructionPickEarly, last: Score) -> Option<(Move, Score)> {
+    let best: Option<(Move, Score)> = .None
+    for m in moves {
+        let s = r.evaluate(mut p, mut d, m)
+        let better = if best is .Some(b) { s.better_than(b.1) } else { true }
+        if better { best = .Some((m.clone(), s)) }
+        if pick_early_hit(pe, s, last) { break }
+    }
+    best
+}
+
+fn construct<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: Construction) {
+    let p = Progress.start(now(), d.score_calc_count, d.score())
+    let last = d.score()
+    let queue = pending_entities(d, c.kind)
+    if c.kind == .CheapestInsertion {
+        let open = queue
+        while !open.is_empty() {
+            if phase_done(r, c.term, p, d.score_calc_count) { return }
+            let best: Option<(u64, Move, Score)> = .None
+            for i in 0..open.len() {
+                let ms = entity_moves(d, open[i], c.kind)
+                if best_of(mut r, mut p, mut d, ms, .Never, last) is .Some(b) {
+                    let better = if best is .Some(cur) { b.1.better_than(cur.2) } else { true }
+                    if better { best = .Some((i, b.0.clone(), b.1)) }
+                }
+            }
+            let .Some(w) = best else { return }
+            let _ = d.do_move(w.1)
+            last = d.score()
+            r.step_done(mut p, d, last)
+            let _ = open.swap_remove(w.0) ?? open[0]
+        }
+        return
+    }
+    if c.kind == .AllocateToValueFromQueue {
+        let open = queue
+        // Round-robin over the values of each pending entity's first open variable.
+        let vi: u64 = 0
+        while !open.is_empty() {
+            if phase_done(r, c.term, p, d.score_calc_count) { return }
+            let best: Option<(u64, Move, Score)> = .None
+            for i in 0..open.len() {
+                let ms = entity_moves(d, open[i], c.kind)
+                if ms.is_empty() { continue }
+                let m = ms[vi % ms.len()].clone()
+                let s = r.evaluate(mut p, mut d, m)
+                let better = if best is .Some(cur) { s.better_than(cur.2) } else { true }
+                if better { best = .Some((i, m, s)) }
+            }
+            vi += 1
+            let .Some(w) = best else { return }
+            let _ = d.do_move(w.1)
+            last = d.score()
+            r.step_done(mut p, d, last)
+            let _ = open.swap_remove(w.0) ?? open[0]
+        }
+        return
+    }
+    for pe in queue {
+        if phase_done(r, c.term, p, d.score_calc_count) { return }
+        let ms = entity_moves(d, pe, c.kind)
+        if best_of(mut r, mut p, mut d, ms, c.pick_early, last) is .Some(b) {
+            let _ = d.do_move(b.0)
+            last = d.score()
+            r.step_done(mut p, d, last)
+            if r.env == .StepAssert { check_score(mut r, mut d, "construction step") }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Local search
+
+fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: LocalSearch) {
+    let step_score = d.score()
+    let p = Progress.start(now(), d.score_calc_count, step_score)
+    let term = ls.term
+    if term.is_off() && r.term.is_off() {
+        // Never run an unbounded local search.
+        term = Termination { unimproved_steps: 10000 }
+    }
+    let sels: Vec<Selector> = if ls.selectors.is_empty() { [Selector.change(), Selector.swap()] } else { ls.selectors.clone() }
+    let mv = Movable.of(d)
+    let acc = AcceptorState.new(ls.acceptor, step_score)
+    let limit = std.num.max(ls.accepted_count_limit, 1)
+    // Ends a step that found nothing acceptable, so termination gets checked.
+    let max_selected: u64 = std.num.max(limit * 100, 10000)
+    while !phase_done(r, term, p, d.score_calc_count) {
+        let gradient = std.num.max(term.gradient(p, now(), d.score_calc_count), r.term.gradient(r.p, now(), d.score_calc_count))
+        let winner: Option<(Move, Score)> = .None
+        let ties: u64 = 0
+        let accepted: u64 = 0
+        let selected: u64 = 0
+        while accepted < limit && selected < max_selected {
+            selected += 1
+            let sel = pick_selector(sels, mut r.rng)
+            let .Some(m) = sel.random_move(d, mv, mut r.rng) else { continue }
+            let undo = d.do_move(m)
+            let s = d.score()
+            r.p.moves += 1
+            p.moves += 1
+            if r.env == .FullAssert { check_score(mut r, mut d, "after move ${m.to_text()}") }
+            let _ = d.do_move(undo)
+            if acc.accept(d, m, undo, s, step_score, r.best, gradient, mut r.rng) {
+                accepted += 1
+                let take = if winner is .Some(w) {
+                    if s.better_than(w.1) {
+                        ties = 1
+                        true
+                    } else if s == w.1 {
+                        ties += 1
+                        r.rng.below(ties) == 0
+                    } else { false }
+                } else {
+                    ties = 1
+                    true
+                }
+                if take { winner = .Some((m.clone(), s)) }
+                let early = match ls.pick_early {
+                    .Never => false,
+                    .FirstBestScoreImproving => s.better_than(r.best),
+                    .FirstLastStepScoreImproving => s.better_than(step_score),
+                }
+                if early { break }
+            }
+            if selected % 256 == 0 && phase_done(r, term, p, d.score_calc_count) { break }
+        }
+        let .Some(w) = winner else { continue }
+        let undo = d.do_move(w.0)
+        step_score = d.score()
+        acc.step_ended(d, w.0, undo, step_score)
+        r.step_done(mut p, d, step_score)
+        if r.env == .StepAssert { check_score(mut r, mut d, "local search step") }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Exhaustive search
+
+fn exhaustive<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ex: Exhaustive) {
+    let p = Progress.start(now(), d.score_calc_count, d.score())
+    let queue = pending_entities(d, .FirstFit)
+    // Pending (entity, variable) slots in order.
+    let slots: Vec<(u32, i64)> = []
+    for pe in queue {
+        for v in d.model.class_vars[pe.class.to_u64()] {
+            if d.sol.val(v, pe.e) == UNASSIGNED { slots.push((v, pe.e)) }
+        }
+    }
+    let best_local: Option<Score> = .None
+    dfs(mut r, mut p, mut d, ex, slots, 0, mut best_local)
+    // Leave the best complete assignment in place for later phases.
+    if d.sol.vars != r.best_vars {
+        d.sol.vars = r.best_vars.clone()
+        d.reset()
+    }
+}
+
+fn dfs<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, mut d: Director<S, C>, ex: Exhaustive, slots: Vec<(u32, i64)>, depth: u64, mut best_local: Option<Score>) {
+    if phase_done(r, ex.term, p, d.score_calc_count) { return }
+    if depth == slots.len() {
+        let s = d.score()
+        let better = if best_local is .Some(b) { s.better_than(b) } else { true }
+        if better {
+            best_local = .Some(s)
+        }
+        r.step_done(mut p, d, s)
+        return
+    }
+    let slot = slots[depth]
+    let var = slot.0
+    let e = slot.1
+    let vals = candidate_values(d, var, e, .FirstFit)
+    for x in vals {
+        let old = d.sol.val(var, e)
+        d.set(var, e, x)
+        r.p.moves += 1
+        p.moves += 1
+        let prune = if ex.kind == .BranchAndBound {
+            // Scores only go down as more variables get assigned (penalty-only models),
+            // so the partial score is an optimistic bound.
+            if best_local is .Some(b) { !d.score().without_init().better_than(b.without_init()) } else { false }
+        } else { false }
+        if !prune {
+            dfs(mut r, mut p, mut d, ex, slots, depth + 1, mut best_local)
+        }
+        d.set(var, e, old)
+    }
+}

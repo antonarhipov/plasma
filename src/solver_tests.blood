@@ -1,0 +1,122 @@
+namespace bloodfold.solver_tests
+
+// N-Queens: queen i stands in column i; the planning variable is its row.
+pub struct Queens { n: u64 }
+
+const QUEEN: u32 = 0
+const ROW: u32 = 1
+const V_ROW: u32 = 0
+
+fn queens_model(n: u64) -> bloodfold.Model<Queens> {
+    let m = bloodfold.Model.new<Queens>()
+    let _ = m.entity("Queen", n)
+    let _ = m.fact("Row", n)
+    let _ = m.var("row", QUEEN, ROW)
+    m
+}
+
+fn conflicts(s: bloodfold.Sol<Queens>) -> bloodfold.Score {
+    let n = s.facts.n.to_i64()
+    let bad: i64 = 0
+    for a in 0..n {
+        let ra = s.val(V_ROW, a)
+        if ra < 0 { continue }
+        for b in (a + 1)..n {
+            let rb = s.val(V_ROW, b)
+            if rb < 0 { continue }
+            if ra == rb || ra - rb == a - b || ra - rb == b - a { bad += 1 }
+        }
+    }
+    bloodfold.Score.simple(0 - bad)
+}
+
+pub fn solve_queens(n: u64, move phases: Vec<bloodfold.Phase>, env: bloodfold.EnvMode) -> bloodfold.Solved<Queens, bloodfold.EasyCalc<Queens>> {
+    let m = queens_model(n)
+    let s = bloodfold.Sol.new(m, Queens { n })
+    let cfg = bloodfold.SolverConfig<Queens> {
+        phases,
+        term: bloodfold.Termination { best_score: .Some(bloodfold.Score.simple(0)), steps: 20000 },
+        seed: 7,
+        env,
+    }
+    bloodfold.solve(move m, move s, bloodfold.EasyCalc.new(conflicts), cfg)
+}
+
+test "default phases solve 8 queens" {
+    let r = solve_queens(8, [], .Reproducible)
+    assert r.score == bloodfold.Score.simple(0)
+    assert r.sol.init_score(r.model) == 0
+}
+
+test "full assert finds no corruption" {
+    let r = solve_queens(7, [], .FullAssert)
+    assert r.stats.corruptions == 0
+    assert r.score == bloodfold.Score.simple(0)
+}
+
+test "every acceptor solves 8 queens" {
+    let acceptors: Vec<bloodfold.Acceptor> = [
+        .HillClimbing,
+        .LateAcceptance(50),
+        .DiversifiedLateAcceptance(5),
+        .SimulatedAnnealing(bloodfold.Score.simple(2)),
+        bloodfold.Acceptor.tabu(3),
+        .GreatDeluge(0.01),
+        .StepCountingHillClimbing(20),
+    ]
+    for a in acceptors {
+        let limit: u64 = if a is .Tabu { .. } { 100 } else { 1 }
+        let phases: Vec<bloodfold.Phase> = [
+            .Construction(bloodfold.Construction {}),
+            .LocalSearch(bloodfold.LocalSearch {
+                acceptor: a,
+                accepted_count_limit: limit,
+                selectors: [bloodfold.Selector.change(), bloodfold.Selector.swap()],
+            }),
+        ]
+        let r = solve_queens(8, move phases, .Reproducible)
+        assert r.score == bloodfold.Score.simple(0)
+    }
+}
+
+test "same seed, same result" {
+    let a = solve_queens(10, [], .Reproducible)
+    let b = solve_queens(10, [], .Reproducible)
+    assert a.sol.vars == b.sol.vars
+    assert a.stats.steps == b.stats.steps
+}
+
+test "construction heuristics initialize" {
+    let kinds: Vec<bloodfold.ConstructionKind> = [
+        .FirstFit, .FirstFitDecreasing, .WeakestFit, .StrongestFitDecreasing,
+        .AllocateToValueFromQueue, .CheapestInsertion,
+    ]
+    for k in kinds {
+        let phases: Vec<bloodfold.Phase> = [.Construction(bloodfold.Construction { kind: k })]
+        let r = solve_queens(6, move phases, .Reproducible)
+        assert r.sol.init_score(r.model) == 0
+        assert r.score.is_initialized()
+    }
+}
+
+test "exhaustive search finds the optimum" {
+    let phases: Vec<bloodfold.Phase> = [.Exhaustive(bloodfold.Exhaustive {})]
+    let r = solve_queens(5, move phases, .Reproducible)
+    assert r.score == bloodfold.Score.simple(0)
+    let bf: Vec<bloodfold.Phase> = [.Exhaustive(bloodfold.Exhaustive { kind: .BruteForce })]
+    let r2 = solve_queens(4, move bf, .Reproducible)
+    assert r2.score == bloodfold.Score.simple(0)
+}
+
+test "pinned entities stay put" {
+    let m = queens_model(8)
+    let s = bloodfold.Sol.new(m, Queens { n: 8 })
+    s.assign(V_ROW, 0, 3)
+    s.pin(QUEEN, 0, true)
+    let cfg = bloodfold.SolverConfig<Queens> {
+        term: bloodfold.Termination { best_score: .Some(bloodfold.Score.simple(0)), steps: 20000 },
+    }
+    let r = bloodfold.solve(move m, move s, bloodfold.EasyCalc.new(conflicts), cfg)
+    assert r.sol.val(V_ROW, 0) == 3
+    assert r.score == bloodfold.Score.simple(0)
+}

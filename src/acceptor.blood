@@ -1,0 +1,244 @@
+namespace bloodfold
+
+/// Local search acceptors (Timefold's `<acceptor>`).
+@derive(Copy)
+pub enum Acceptor {
+    HillClimbing,
+    LateAcceptance { size: u64 },
+    DiversifiedLateAcceptance { size: u64 },
+    /// `start` is the starting temperature per score level, e.g. `Score.hard_soft(2, 100)`.
+    SimulatedAnnealing { start: Score },
+    /// Tabu tenures in steps; 0 turns a list off. Aspiration lets a tabu move through when it
+    /// beats the best score.
+    Tabu { entity: u64, value: u64, mv: u64, undo_mv: u64, aspiration: bool },
+    /// The water level rises by `rain` (a ratio of its distance below zero) every step.
+    GreatDeluge { rain: f64 },
+    StepCountingHillClimbing { size: u64 },
+}
+
+pub fn Acceptor.tabu(entity: u64) -> Acceptor {
+    .Tabu { entity, value: 0, mv: 0, undo_mv: 0, aspiration: true }
+}
+
+/// Attributes of a move that tabu lists remember.
+struct MoveKeys { entities: Vec<i64>, values: Vec<i64>, mv: i64, undo: i64 }
+
+fn mix(h: i64, x: i64) -> i64 {
+    std.rand.splitmix_mix(h.to_u64() ^ x.to_u64()).to_i64()
+}
+
+fn ent_key(class: u32, e: i64) -> i64 { class.to_i64() * 4294967296 + e }
+fn val_key(var: u32, v: i64) -> i64 { var.to_i64() * 4294967296 + v + 1 }
+
+fn move_hash(m: Move) -> i64 {
+    match m {
+        .Change { var, e, to } => mix(mix(mix(1, var.to_i64()), e), to),
+        .Swap { class, a, b } => {
+            let lo = std.num.min(a, b)
+            let hi = std.num.max(a, b)
+            mix(mix(mix(2, class.to_i64()), lo), hi)
+        },
+        .PillarChange { var, ents, to } => {
+            let h = mix(mix(3, var.to_i64()), to)
+            for e in ents { h = mix(h, e) }
+            h
+        },
+        .PillarSwap { class, a, b } => {
+            let h = mix(4, class.to_i64())
+            for e in a { h = mix(h, e) }
+            for e in b { h = mix(h, e) }
+            h
+        },
+        .Multi { moves } => {
+            let h: i64 = 5
+            for x in moves { h = mix(h, move_hash(x)) }
+            h
+        },
+    }
+}
+
+fn collect_keys<S, C>(d: Director<S, C>, m: Move, mut ents: Vec<i64>, mut vals: Vec<i64>) {
+    match m {
+        .Change { var, e, to } => {
+            ents.push(ent_key(d.model.vars[var.to_u64()].class, e))
+            vals.push(val_key(var, to))
+        },
+        .Swap { class, a, b } => {
+            ents.push(ent_key(class, a))
+            ents.push(ent_key(class, b))
+            for v in d.model.class_vars[class.to_u64()] {
+                vals.push(val_key(v, d.sol.val(v, a)))
+                vals.push(val_key(v, d.sol.val(v, b)))
+            }
+        },
+        .PillarChange { var, ents: es, to } => {
+            let class = d.model.vars[var.to_u64()].class
+            for e in es { ents.push(ent_key(class, e)) }
+            vals.push(val_key(var, to))
+        },
+        .PillarSwap { class, a, b } => {
+            for e in a { ents.push(ent_key(class, e)) }
+            for e in b { ents.push(ent_key(class, e)) }
+            for v in d.model.class_vars[class.to_u64()] {
+                vals.push(val_key(v, d.sol.val(v, a[0])))
+                vals.push(val_key(v, d.sol.val(v, b[0])))
+            }
+        },
+        .Multi { moves } => {
+            for x in moves { collect_keys(d, x, mut ents, mut vals) }
+        },
+    }
+}
+
+fn keys_of<S, C>(d: Director<S, C>, m: Move, undo: Move) -> MoveKeys {
+    let ents: Vec<i64> = []
+    let vals: Vec<i64> = []
+    collect_keys(d, m, mut ents, mut vals)
+    MoveKeys { entities: ents, values: vals, mv: move_hash(m), undo: move_hash(undo) }
+}
+
+/// Runtime state of an acceptor.
+pub struct AcceptorState {
+    kind: Acceptor,
+    late: Vec<Score>,
+    hist_min: Score,
+    prev_step: Score,
+    water: Score,
+    threshold: Score,
+    steps_since_threshold: u64,
+    tabu_ent: Map<i64, u64>,
+    tabu_val: Map<i64, u64>,
+    tabu_mv: Map<i64, u64>,
+    tabu_undo: Map<i64, u64>,
+    step: u64,
+}
+
+pub fn AcceptorState.new(kind: Acceptor, start: Score) -> AcceptorState {
+    let n = match kind {
+        .LateAcceptance { size } => size,
+        .DiversifiedLateAcceptance { size } => size,
+        _ => 0,
+    }
+    AcceptorState {
+        kind,
+        late: Vec.filled<Score>(n, start),
+        hist_min: start,
+        prev_step: start,
+        water: start,
+        threshold: start,
+        steps_since_threshold: 0,
+        tabu_ent: Map.new(),
+        tabu_val: Map.new(),
+        tabu_mv: Map.new(),
+        tabu_undo: Map.new(),
+        step: 0,
+    }
+}
+
+fn is_tabu(m: Map<i64, u64>, key: i64, step: u64, tenure: u64) -> bool {
+    if tenure == 0 { return false }
+    if m.get_view(key) is .Some(at) {
+        return step - at < tenure
+    }
+    false
+}
+
+fn sa_accept(start: Score, score: Score, step_score: Score, gradient: f64, mut rng: std.rand.Rng) -> bool {
+    if score.at_least(step_score) { return true }
+    let diff = score.sub(step_score)
+    if diff.init < 0 { return false }
+    let cooling = 1.0 - gradient
+    let chance = 1.0
+    for i in 0..MAX_LEVELS {
+        let dl = diff.l[i]
+        if dl < 0 {
+            let t = start.l[i].to_f64() * cooling
+            if t <= 0.0 { return false }
+            chance = chance * std.f64.exp(dl.to_f64() / t)
+        }
+    }
+    rng.unit() < chance
+}
+
+pub fn AcceptorState.accept<S, C>(mut a: AcceptorState, d: Director<S, C>, m: Move, undo: Move, score: Score, step_score: Score, best: Score, gradient: f64, mut rng: std.rand.Rng) -> bool {
+    match a.kind {
+        .HillClimbing => score.at_least(step_score),
+        .LateAcceptance { size } => {
+            score.at_least(step_score) || score.at_least(a.late[a.step % size])
+        },
+        .DiversifiedLateAcceptance { size } => {
+            score == step_score || score.better_than(a.hist_min) || score.better_than(step_score)
+        },
+        .SimulatedAnnealing { start } => sa_accept(start, score, step_score, gradient, mut rng),
+        .Tabu { entity, value, mv, undo_mv, aspiration } => {
+            let k = keys_of(d, m, undo)
+            let tabu = is_tabu(a.tabu_mv, k.mv, a.step, mv) || is_tabu(a.tabu_undo, k.mv, a.step, undo_mv)
+            for e in k.entities {
+                if is_tabu(a.tabu_ent, e, a.step, entity) { tabu = true }
+            }
+            for v in k.values {
+                if is_tabu(a.tabu_val, v, a.step, value) { tabu = true }
+            }
+            if tabu { aspiration && score.better_than(best) } else { true }
+        },
+        .GreatDeluge(_) => score.at_least(a.water) || score.at_least(step_score),
+        .StepCountingHillClimbing(_) => score.at_least(a.threshold) || score.at_least(step_score),
+    }
+}
+
+fn raise_water(w: Score, rain: f64) -> Score {
+    let r = w
+    for i in 0..MAX_LEVELS {
+        let x = w.l[i]
+        if x < 0 {
+            let up = (0 - x).to_f64() * rain
+            let step = std.num.max(up.to_i64(), 1)
+            r.l[i] = std.num.min(x + step, 0)
+        }
+    }
+    r
+}
+
+/// Called once per step with the winning move (before it runs) and the new step score.
+pub fn AcceptorState.step_ended<S, C>(mut a: AcceptorState, d: Director<S, C>, m: Move, undo: Move, step_score: Score) {
+    match a.kind {
+        .HillClimbing => {},
+        .LateAcceptance { size } => {
+            a.late[a.step % size] = step_score
+        },
+        .DiversifiedLateAcceptance { size } => {
+            let v = a.step % size
+            let h = a.late[v]
+            if step_score.cmp_scores(h) is .Less {
+                a.late[v] = step_score
+            } else if step_score.better_than(h) && step_score.better_than(a.prev_step) {
+                a.late[v] = step_score
+            }
+            let mn = a.late[0]
+            for x in a.late {
+                if x.cmp_scores(mn) is .Less { mn = x }
+            }
+            a.hist_min = mn
+        },
+        .SimulatedAnnealing(_) => {},
+        .Tabu { entity, value, mv, undo_mv, aspiration } => {
+            let k = keys_of(d, m, undo)
+            for e in k.entities { a.tabu_ent.insert(e, a.step) }
+            for v in k.values { a.tabu_val.insert(v, a.step) }
+            a.tabu_mv.insert(k.mv, a.step)
+            a.tabu_undo.insert(k.undo, a.step)
+        },
+        .GreatDeluge { rain } => {
+            a.water = raise_water(a.water, rain)
+        },
+        .StepCountingHillClimbing { size } => {
+            a.steps_since_threshold += 1
+            if a.steps_since_threshold >= size {
+                a.threshold = step_score
+                a.steps_since_threshold = 0
+            }
+        },
+    }
+    a.prev_step = step_score
+    a.step += 1
+}

@@ -1,0 +1,88 @@
+namespace bloodfold
+
+/// When to stop a solver or a phase. Every limit left at 0 (or `.None`, or `false`) is off; the
+/// first limit reached stops (Timefold's `OR` composition). With `all: true` every limit that
+/// is on must be reached (`AND`).
+@derive(Copy)
+pub struct Termination {
+    spent_ms: u64 = 0,
+    unimproved_ms: u64 = 0,
+    steps: u64 = 0,
+    unimproved_steps: u64 = 0,
+    moves: u64 = 0,
+    score_calcs: u64 = 0,
+    best_score: Option<Score> = .None,
+    feasible: bool = false,
+    all: bool = false,
+}
+
+pub fn Termination.none() -> Termination { Termination {} }
+pub fn Termination.spent_ms(ms: u64) -> Termination { Termination { spent_ms: ms } }
+pub fn Termination.spent_seconds(s: u64) -> Termination { Termination { spent_ms: s * 1000 } }
+pub fn Termination.steps(n: u64) -> Termination { Termination { steps: n } }
+pub fn Termination.unimproved_steps(n: u64) -> Termination { Termination { unimproved_steps: n } }
+pub fn Termination.moves(n: u64) -> Termination { Termination { moves: n } }
+
+pub fn Termination.is_off(t: Termination) -> bool {
+    t.spent_ms == 0 && t.unimproved_ms == 0 && t.steps == 0 && t.unimproved_steps == 0
+        && t.moves == 0 && t.score_calcs == 0 && t.best_score.is_none() && !t.feasible
+}
+
+/// Counters of one scope (the whole solve, or one phase).
+@derive(Copy)
+pub struct Progress {
+    start_ns: u64,
+    best_ns: u64,
+    steps: u64,
+    best_step: u64,
+    moves: u64,
+    calcs_at_start: u64,
+    best: Score,
+}
+
+pub fn Progress.start(now: u64, calcs: u64, best: Score) -> Progress {
+    Progress { start_ns: now, best_ns: now, steps: 0, best_step: 0, moves: 0, calcs_at_start: calcs, best }
+}
+
+fn ms_between(a: u64, b: u64) -> u64 { if b > a { (b - a) / 1000000 } else { 0 } }
+
+fn combine(all: bool, on: bool, hit: bool, mut any_on: bool, mut acc: bool) {
+    if !on { return }
+    any_on = true
+    if all { acc = acc && hit } else { acc = acc || hit }
+}
+
+pub fn Termination.reached(t: Termination, p: Progress, now: u64, calcs: u64) -> bool {
+    let any_on = false
+    let acc = t.all
+    combine(t.all, t.spent_ms > 0, ms_between(p.start_ns, now) >= t.spent_ms, mut any_on, mut acc)
+    combine(t.all, t.unimproved_ms > 0, ms_between(p.best_ns, now) >= t.unimproved_ms, mut any_on, mut acc)
+    combine(t.all, t.steps > 0, p.steps >= t.steps, mut any_on, mut acc)
+    combine(t.all, t.unimproved_steps > 0, p.steps - p.best_step >= t.unimproved_steps, mut any_on, mut acc)
+    combine(t.all, t.moves > 0, p.moves >= t.moves, mut any_on, mut acc)
+    combine(t.all, t.score_calcs > 0, calcs - p.calcs_at_start >= t.score_calcs, mut any_on, mut acc)
+    if t.best_score is .Some(target) {
+        combine(t.all, true, p.best.at_least(target), mut any_on, mut acc)
+    }
+    combine(t.all, t.feasible, p.best.is_feasible(), mut any_on, mut acc)
+    any_on && acc
+}
+
+fn frac(done: u64, limit: u64) -> f64 {
+    if limit == 0 { return 0.0 }
+    let f = done.to_f64() / limit.to_f64()
+    if f > 1.0 { 1.0 } else { f }
+}
+
+/// How far along the scope is, 0.0 to 1.0, judged by the limits that measure progress
+/// (time, steps, moves). Simulated Annealing cools by it.
+pub fn Termination.gradient(t: Termination, p: Progress, now: u64, calcs: u64) -> f64 {
+    let g = 0.0
+    if t.spent_ms > 0 { g = std.num.max(g, frac(ms_between(p.start_ns, now), t.spent_ms)) }
+    if t.steps > 0 { g = std.num.max(g, frac(p.steps, t.steps)) }
+    if t.moves > 0 { g = std.num.max(g, frac(p.moves, t.moves)) }
+    if t.score_calcs > 0 { g = std.num.max(g, frac(calcs - p.calcs_at_start, t.score_calcs)) }
+    if t.unimproved_steps > 0 { g = std.num.max(g, frac(p.steps - p.best_step, t.unimproved_steps)) }
+    if t.unimproved_ms > 0 { g = std.num.max(g, frac(ms_between(p.best_ns, now), t.unimproved_ms)) }
+    g
+}
