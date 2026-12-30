@@ -7,8 +7,13 @@ entities and variables, incremental Constraint Streams, construction heuristics,
 exhaustive search and score explanation.
 
 Status: early, pre-1.0, on a pre-alpha language (Blood 0.0.25). See [docs/parity.md](docs/parity.md)
-for what matches Timefold and what doesn't, and [docs/benchmarks.md](docs/benchmarks.md) for a
-head-to-head run against Timefold 2.9.0.
+for what matches Timefold and what doesn't, and [docs/benchmarks.md](docs/benchmarks.md) for
+head-to-head runs against Timefold 2.9.0.
+
+Speed, on the same search as Timefold (both make the same moves and reach the same score), from
+the [latest report](bench/reports/2026-12-30-speed.md): even on school timetabling, 3.1x faster
+on employee scheduling, 1.38x slower on vehicle routing. Reports live in
+[bench/reports](bench/reports); `bench/compare.sh` produces a new one.
 
 ## A taste
 

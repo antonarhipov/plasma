@@ -35,7 +35,9 @@ What it says:
 - **Load hurts the JVM more:** at load 13 to 20, Timefold took 14.4 s on the employees run and
   Plasma 2.3 to 2.9 s; Timefold's JIT and GC threads compete with the other work.
 
-Run them (`bench/java` built as below):
+The latest full run, with its raw log, is in
+[bench/reports/2026-12-30-speed.md](../bench/reports/2026-12-30-speed.md); `bench/compare.sh`
+repeats all of it. Single runs by hand (`bench/java` built as below):
 
 ```
 java -Dreps=2 -Dorg.slf4j.simpleLogger.defaultLogLevel=info -cp target/classes:$(cat cp.txt) bench.SchoolBench 600 - - ls 100000

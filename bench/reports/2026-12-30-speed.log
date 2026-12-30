@@ -1,0 +1,36 @@
+# 2026-12-30 12:40, Apple M3 Max, openjdk version "25.0.1" 2025-10-21 LTS, blood 0.0.25 (store vintage #e480e909)
+# load before: 6.01 7.03 7.86
+## school
+warm 1 | TF CH 736 276243 LS 8087 128910 score 0hard/-892soft  | PL score 0hard/-892soft spent 7411 ms, steps 100400, moves 1146593 
+warm 2 | TF CH 705 289017 LS 7895 131819 score 0hard/-892soft  | PL score 0hard/-892soft spent 7436 ms, steps 100400, moves 1146593 
+warm 3 | TF CH 790 257400 LS 8433 124013 score 0hard/-892soft  | PL score 0hard/-892soft spent 7646 ms, steps 100400, moves 1146593 
+warm 4 | TF CH 831 243309 LS 8390 125409 score 0hard/-892soft  | PL score 0hard/-892soft spent 7391 ms, steps 100400, moves 1146593 
+warm 5 | TF CH 735 278551 LS 8246 126178 score 0hard/-892soft  | PL score 0hard/-892soft spent 7798 ms, steps 100400, moves 1146593 
+cold 1 | TF CH 1636 125391 LS 9951 114074 score 0hard/-892soft 
+cold 2 | TF CH 1472 139470 LS 9796 113910 score 0hard/-892soft 
+plasma ch 1 | score 0hard/-1412soft spent 300 ms, steps 400, moves 200000 
+plasma ch 2 | score 0hard/-1412soft spent 301 ms, steps 400, moves 200000 
+plasma ch 3 | score 0hard/-1412soft spent 299 ms, steps 400, moves 200000 
+## employees
+warm 1 | TF CH 90 32148 LS 6587 88296 score 0hard/0medium/-67soft  | PL score 0hard/0medium/-67soft spent 2122 ms, steps 50084, moves 575822 
+warm 2 | TF CH 97 31373 LS 6631 87836 score 0hard/0medium/-67soft  | PL score 0hard/0medium/-67soft spent 2114 ms, steps 50084, moves 575822 
+warm 3 | TF CH 85 36676 LS 6625 87755 score 0hard/0medium/-67soft  | PL score 0hard/0medium/-67soft spent 2134 ms, steps 50084, moves 575822 
+warm 4 | TF CH 97 31373 LS 6390 91189 score 0hard/0medium/-67soft  | PL score 0hard/0medium/-67soft spent 2074 ms, steps 50084, moves 575822 
+warm 5 | TF CH 95 32148 LS 6432 90570 score 0hard/0medium/-67soft  | PL score 0hard/0medium/-67soft spent 2046 ms, steps 50084, moves 575822 
+cold 1 | TF CH 627 4318 LS 7939 78587 score 0hard/0medium/-67soft 
+cold 2 | TF CH 599 4497 LS 7846 79349 score 0hard/0medium/-67soft 
+plasma ch 1 | score 0hard/0medium/-639soft spent 3 ms, steps 84, moves 2604 
+plasma ch 2 | score 0hard/0medium/-639soft spent 3 ms, steps 84, moves 2604 
+plasma ch 3 | score 0hard/0medium/-639soft spent 3 ms, steps 84, moves 2604 
+## routing
+warm 1 | TF CH 125 69827 LS 10037 179422 score 0hard/-1934soft  | PL score 0hard/-1934soft spent 14122 ms, steps 30120, moves 1777542 
+warm 2 | TF CH 105 81818 LS 10109 177771 score 0hard/-1934soft  | PL score 0hard/-1934soft spent 13506 ms, steps 30120, moves 1777542 
+warm 3 | TF CH 126 68067 LS 10350 173944 score 0hard/-1934soft  | PL score 0hard/-1934soft spent 13446 ms, steps 30120, moves 1777542 
+warm 4 | TF CH 120 72321 LS 9826 183251 score 0hard/-1934soft  | PL score 0hard/-1934soft spent 13505 ms, steps 30120, moves 1777542 
+warm 5 | TF CH 103 85263 LS 9980 180095 score 0hard/-1934soft  | PL score 0hard/-1934soft spent 13460 ms, steps 30120, moves 1777542 
+cold 1 | TF CH 497 17197 LS 10575 176781 score 0hard/-1934soft 
+cold 2 | TF CH 447 19331 LS 10584 175768 score 0hard/-1934soft 
+plasma ch 1 | score -480hard/-3764soft spent 28 ms, steps 120, moves 0 
+plasma ch 2 | score -480hard/-3764soft spent 26 ms, steps 120, moves 0 
+plasma ch 3 | score -480hard/-3764soft spent 25 ms, steps 120, moves 0 
+# load after: 6.79 7.33 7.77
