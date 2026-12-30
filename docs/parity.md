@@ -64,14 +64,46 @@ employee scheduling (nullable variable, group-by, consecutive runs, exists, load
 Each solver scores the other's solutions identically, and Timefold scores ten random
 assignments that violate every constraint exactly as bloodfold does.
 
-Local search is compared under deterministic configurations: tabu search, accepted count limit
-1000, ORIGINAL move order, a fixed step count. Entity tabu with change and swap moves is used
-for employees, and value tabu with list change and list swap for routing. Step traces (Timefold
-logs each step at debug level) agree on step score and accepted-move count, step by step, up to
-the first tie between equally good moves. Timefold's highest-score podium picks one at random,
-and so does bloodfold. Routing, 3 vehicles, 20 visits, 400 steps: seeds 2, 3 and 5 end in the
-same solution, seed 1 in the same score, and seeds 4 and 6 diverge after a tie at step 2 or 4.
-Getting there took these fixes:
+**Same random numbers.** Bloodfold draws from a port of `java.util.SplittableRandom`
+(`src/jrandom.blood`, checked against JDK 25 output) split the way Timefold splits its seed:
+a move stream, a factory stream and an acceptor stream, re-split at the start and end of every
+step. Random selectors draw from the move stream in Timefold's order, and the forager's tie
+break and simulated annealing draw from the acceptor stream. Matching the draw order took
+these Timefold rules:
+
+- each leaf iterator of a random union prefetches its next raw candidate when the step's
+  iterator is made and again as soon as it is taken; the filter that skips moves that can't
+  be done sits above the union, so a skipped candidate still costs its draws;
+- a change selector with no variable is a union of one change selector per variable
+  (variables by name), and a swap selector with no class is a union of one per class;
+- nothing is drawn to pick the only eligible class, variable, list or selector;
+- null sits at index 0 of a nullable value range;
+- entities and list values are drawn over the whole class and drawn again while pinned;
+- a ruin draws its count, then up to that many attempts per slot, then the recreate seed,
+  and recreating follows Timefold's default queued placer (most difficult first, then entity
+  order; values weakest first);
+- a list change draws its value, then one number over entity starts, slots after values and
+  unassigned, then the entity or value it names;
+- a tie between finalists is one draw over all of them, in evaluation order.
+
+With seed 0 on both sides (Timefold's default), the final solutions are identical, entity
+for entity:
+
+| Search | Problem | Steps | Seeds |
+|---|---|---|---|
+| Default local search: late acceptance, random change and swap | employees | 5000 | 1-5 |
+| Default local search, two variables per entity | school, 400 lessons | 20000 | 1 |
+| Late acceptance, random list change and list swap | routing, 3 x 20 | 2000 | 1-5 |
+| Ruin and recreate only (late acceptance) | employees | 2000 | 1-5 |
+| Default search, ruin and recreate and tabu from a warm start with 16 pinned shifts | employees | 300-1000 | 1 |
+| Hill climbing, late acceptance, diversified late acceptance, simulated annealing, great deluge, step counting (ORIGINAL, whole neighbourhood) | employees | 500 | 1-3 |
+| Entity tabu (ORIGINAL, 1000 accepted) | employees | 500 | 1-3 |
+| Value tabu, list change and swap (ORIGINAL, 1000 accepted) | routing | 400 | 1-6 |
+
+Ties used to be the limit of these comparisons: the traces agreed until two moves scored the
+same and each solver picked one at random. Now both pick the same one.
+
+The fixes that came before the random port, found with deterministic configurations:
 
 - Tabu tenure matches Timefold's rule: a tabu set at step i holds through step i + size. It used
   to expire one step early.
@@ -126,12 +158,9 @@ prints `0hard/0soft`, because Timefold returns its scale-0 ZERO constant.
 Ruin and recreate follows Timefold's selector. The ruined entities (or list values) are always
 drawn at random, under every selection order, because Timefold builds their selector with
 random order regardless of config. The count is uniform in min(5, n) to min(20, n) for basic
-variables and min(5, n) to min(40, n) for list variables. Each slot gets as many draws as the
-count to find a new entity, else there is no move. Recreating puts the entities back with
-the queued entity placer: variables in name order, unassigned first. With ruin and recreate as
-the only move (late acceptance, 2000 steps, bench `rr`), the employee best scores over seeds
-1-5 are -43, -41, -47, -40 and -13 soft for bloodfold, and -18, -40, -44, -36 and -41 for
-Timefold. Those are two random samples of the same search, averaging -36.8 and -35.8.
+variables and min(5, n) to min(40, n) for list variables. With the shared random stream the
+ruined entities and the recreated roster are the same as Timefold's at every step (table
+above).
 
 Real-time planning is a warm start in both solvers: after a problem change the solver restarts
 from the best solution, with pinned entities fixed and only unassigned ones constructed. Bench
@@ -142,12 +171,11 @@ warm start (whole neighbourhood, pinned shifts excluded) accepts the same number
 every step until the first tie.
 
 Acceptors (bench `acc:<TYPE>` with Timefold's defaults: whole neighbourhood, ORIGINAL change
-and swap). To get past the random pick among tied moves, both sides add the same tie-break
-constraint (bench arg `tb`: a multiplicative hash of shift and employee). Hill climbing, late
-acceptance (400), diversified late acceptance (5, a preview feature in Timefold), great deluge
-(5e-8) and step counting hill climbing (400) end in the same solution as Timefold after 30
-and 100 steps. Their traces agree until the local optimum, where neutral moves tie. Porting
-Timefold 2.x semantics took these changes:
+and swap): hill climbing, late acceptance (400), diversified late acceptance (5, a preview
+feature in Timefold), simulated annealing (starting temperature 20 soft), great deluge (5e-8)
+and step counting hill climbing (400). Before the random port, a tie-break constraint (bench
+arg `tb`) kept ties out of the comparison; now the tied moves stay in and the solutions are
+still identical. Porting Timefold 2.x semantics took these changes:
 
 - Late acceptance resets its buffer to the new best when a new best changes a non-dominated
   level (every level but the softest; bendable: the hard levels), as Timefold's score buffer.
@@ -155,6 +183,7 @@ Timefold 2.x semantics took these changes:
 - Great deluge accepts at or above the water level or strictly above the last step, and the
   water is the starting best plus |best| times the summed ratio, with no cap at zero.
 - Every acceptor starts from the best score, as Timefold's `phaseStarted`.
+- Simulated annealing cools to a floor of 1e-100 and draws once per worse move.
 
 Termination: a step count limit (all of the traces above) and an unimproved step count
 limit (1, 3 and 10, with hill climbing and late acceptance) stop local search after the same
@@ -167,31 +196,18 @@ CE can still show is each constraint's total: the Java bench scores with a provi
 one constraint at a time (bench `explain` reads an assignment from stdin). On five random
 employee assignments, every constraint's total equals bloodfold's.
 
-## Remaining differences, and why none is a behavioural gap
+## Remaining differences
 
-Every difference left between bloodfold and Timefold CE 2.9.0 falls in one of three groups.
+**1. Random selectors not yet on Timefold's draw order.** These moves follow Timefold's
+definitions, but they draw their random numbers in a different order, so runs that use them
+agree only in distribution:
+- k-opt (part of Timefold's default list union with list change and list swap), sublist
+  change and sublist swap;
+- pillar moves with sub-pillars;
+- ruin and recreate on a list variable;
+- the SHUFFLED selection order, and probabilistic entity selection by weight.
 
-**1. Random choices that Timefold also makes at random.** Bloodfold implements the same
-decisions; only the random stream differs.
-- *Ties between equally good moves.* Timefold's forager (`AcceptedLocalSearchForager`) picks
-  among tied finalists with `workingRandom.nextInt(finalists)`, and bloodfold picks uniformly
-  too. Timefold's tie-breaking is random by design, so the only way to make the two traces
-  agree past a tie would be to copy Timefold's internal random stream. With ties removed (the
-  `tb` tie-break constraint), the traces agree to the end and the solutions are identical.
-- *Ruin and recreate.* Timefold always selects ruined entities at random, whatever the
-  selection order (`SelectionOrder.fromRandomSelectionBoolean(true)` in its factory). These
-  are the same in bloodfold:
-  - the count range;
-  - the per-slot draw attempts;
-  - the bail-out to no move;
-  - the recreate placer.
-
-  Equality can therefore only be distributional, and the five-seed averages agree (-36.8 and
-  -35.8). The recreate step on its own is deterministic and matches: it is the queued entity
-  placer, cross-checked through construction.
-- *Simulated annealing and random selection order.* Their formulas match line for line
-  (temperature = start × (1 - time gradient), acceptance = product over levels of
-  exp(-Δ / T)); their outcomes are random on both sides.
+Anything limited by wall-clock time can't repeat run to run on either side.
 
 **2. Enterprise-only in Timefold 2.x.** Score analysis and indictments refuse to run in CE
 2.9.0. Bloodfold offers them anyway. Only per-constraint totals can be compared, and those
@@ -207,7 +223,6 @@ match.
   same: changes apply between steps to the best solution, and the phases restart from a warm
   start with pinning. That warm start is cross-checked above, solution for solution.
 
-Nothing in Timefold CE's core behaviour is left without a cross-check or one of these reasons.
 
 ## Different by design
 
