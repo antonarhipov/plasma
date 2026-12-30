@@ -1,0 +1,67 @@
+namespace bloodfold
+
+/// One solver run of a benchmark.
+pub struct BenchRun { config: str, problem: u64, score: Score, stats: Stats }
+
+/// Runs every configuration on every problem (`build(i)` makes problem `i`), one after the
+/// other, like Timefold's benchmarker. Use time or step terminations in the configs.
+pub fn benchmark<S, C: ScoreCalc<S>>(names: Vec<str>, cfgs: Vec<SolverConfig<S>>, problems: u64, build: fn(u64) -> (Model<S>, Sol<S>), calc: fn() -> C) -> Vec<BenchRun>
+    requires names.len() == cfgs.len()
+{
+    let out: Vec<BenchRun> = []
+    for pi in 0..problems {
+        for ci in 0..cfgs.len() {
+            let (m, s) = build(pi)
+            let r = solve(move m, move s, calc(), cfgs[ci])
+            out.push(BenchRun { config: names[ci].clone(), problem: pi, score: r.score, stats: r.stats })
+        }
+    }
+    out
+}
+
+/// A text report: one row per run, then each configuration's rank count (how often it had the
+/// best score on a problem) and its average moves per second.
+pub fn bench_report(runs: Vec<BenchRun>) -> str {
+    let out = "problem  config                    score                         moves/s\n"
+    for r in runs {
+        let ms = std.num.max(r.stats.spent_ms, 1)
+        let line = "${r.problem}"
+        while line.len() < 9 { line.push(" ") }
+        line.push(r.config)
+        while line.len() < 35 { line.push(" ") }
+        line.push(r.score.to_text())
+        while line.len() < 65 { line.push(" ") }
+        line.push_u64(r.stats.moves * 1000 / ms)
+        out.push(line)
+        out.push("\n")
+    }
+    // Winners per problem.
+    let names: Vec<str> = []
+    for r in runs {
+        if !names.contains(r.config) { names.push(r.config.clone()) }
+    }
+    out.push("\nconfig                    wins   avg moves/s\n")
+    for nm in names {
+        let wins: u64 = 0
+        let speed: u64 = 0
+        let count: u64 = 0
+        for r in runs {
+            if r.config != nm { continue }
+            count += 1
+            speed += r.stats.moves * 1000 / std.num.max(r.stats.spent_ms, 1)
+            let best = true
+            for o in runs {
+                if o.problem == r.problem && o.score.better_than(r.score) { best = false }
+            }
+            if best { wins += 1 }
+        }
+        let line = nm.clone()
+        while line.len() < 26 { line.push(" ") }
+        line.push_u64(wins)
+        while line.len() < 33 { line.push(" ") }
+        line.push_u64(if count > 0 { speed / count } else { 0 })
+        out.push(line)
+        out.push("\n")
+    }
+    out
+}

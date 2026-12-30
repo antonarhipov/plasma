@@ -133,8 +133,10 @@ test "basic ruin and recreate keeps the score exact" (seed: u64) {
     let d = bloodfold.Director.new(move m, move s, bloodfold.examples.school.constraints())
     let mv = bloodfold.Movable.of(d)
     let sel = bloodfold.Selector.basic_ruin_recreate()
+    let done: u64 = 0
     for _ in 0..30 {
         let .Some(x) = sel.random_move(d, mv, mut r) else { continue }
+        done += 1
         let before = d.score()
         let undo = d.do_move(x)
         let after = d.score()
@@ -143,6 +145,7 @@ test "basic ruin and recreate keeps the score exact" (seed: u64) {
         let _ = d.do_move(undo)
         assert d.score() == before
     }
+    assert done > 20
 }
 
 test "real-time planning: add lessons, keep the published timetable" {

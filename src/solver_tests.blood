@@ -154,3 +154,31 @@ test "diminished returns ends a long local search" {
     assert r.stats.spent_ms < 30000
     assert r.stats.corruptions == 0
 }
+
+fn build_queens(i: u64) -> (bloodfold.Model<Queens>, bloodfold.Sol<Queens>) {
+    let n = 8 + i * 2
+    let m = queens_model(n)
+    let s = bloodfold.Sol.new(m, Queens { n })
+    (m, s)
+}
+
+test "benchmark two configurations" {
+    let t = bloodfold.Termination { steps: 500 }
+    let cfgs: Vec<bloodfold.SolverConfig<Queens>> = [
+        bloodfold.SolverConfig<Queens> { term: t },
+        bloodfold.SolverConfig<Queens> {
+            term: t,
+            phases: [
+                .Construction(bloodfold.Construction {}),
+                .LocalSearch(bloodfold.LocalSearch { acceptor: bloodfold.Acceptor.tabu(5), accepted_count_limit: 50 }),
+            ],
+        },
+    ]
+    let runs = bloodfold.benchmark(["late acceptance", "tabu"], cfgs, 2, build_queens, queens_calc)
+    assert runs.len() == 4
+    let report = bloodfold.bench_report(runs)
+    assert report.contains("late acceptance")
+    assert report.contains("tabu")
+}
+
+fn queens_calc() -> bloodfold.EasyCalc<Queens> { bloodfold.EasyCalc.new(conflicts) }
