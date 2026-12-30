@@ -282,7 +282,8 @@ public class EmployeeBench {
                             .withAcceptorTypeList(List.of(type)))
                     .withForagerConfig(new ai.timefold.solver.core.config.localsearch.decider.forager.LocalSearchForagerConfig()
                             .withAcceptedCountLimit(Integer.MAX_VALUE));
-            if (args.length > 6) ls.setTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
+            if (args.length > 8) ls.setTerminationConfig(new TerminationConfig().withUnimprovedStepCountLimit(Integer.parseInt(args[8])));
+            else if (args.length > 6) ls.setTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
             cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
             cfg.setEnablePreviewFeatureSet(java.util.Set.of(ai.timefold.solver.core.config.solver.PreviewFeature.DIVERSIFIED_LATE_ACCEPTANCE));
         }

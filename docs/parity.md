@@ -153,6 +153,10 @@ Timefold 2.x semantics took these changes:
   water is the starting best plus |best| times the summed ratio, with no cap at zero.
 - Every acceptor starts from the best score, as Timefold's `phaseStarted`.
 
+Termination: a step count limit (all of the traces above) and an unimproved step count
+limit (1, 3 and 10, with hill climbing and late acceptance) stop local search after the same
+number of steps as Timefold.
+
 Score explanation: Timefold 2.x CE refuses `SolutionManager.analyze()` ("A commercial feature
 'Score analysis' was requested"), so constraint analysis and indictments are now Enterprise
 features there, and bloodfold's `matches`, `indictments` and `summary` go beyond CE 2.x. What

@@ -81,6 +81,8 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     // `acc:<TYPE>`: one acceptor with Timefold's defaults, first accepted move wins, change and
     // swap in original order.
     let accm = std.text.starts_with(ch_arg, "acc:")
+    let unimproved: u64 = 0
+    if std.sys.Env.arg(8) is .Some(a) { unimproved = std.num.parse_u64(a) ?? 0 }
     let acceptor: bloodfold.Acceptor = if ch_arg == "acc:HILL_CLIMBING" { .HillClimbing }
         else if ch_arg == "acc:DIVERSIFIED_LATE_ACCEPTANCE" { .DiversifiedLateAcceptance(5) }
         else if ch_arg == "acc:GREAT_DELUGE" { .GreatDeluge(0.00000005) }
@@ -115,7 +117,8 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                 acceptor,
                 accepted_count_limit: std.u64.MAX,
                 order: .Original,
-                term: bloodfold.Termination { steps: ls_steps },
+                // Arg 8 switches to an unimproved step count limit.
+                term: if unimproved > 0 { bloodfold.Termination { unimproved_steps: unimproved } } else { bloodfold.Termination { steps: ls_steps } },
             }),
         ]
     } else if rr {
@@ -143,6 +146,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let r = bloodfold.solve(move m, move s, move net, cfg)
     let ms = std.num.max(r.stats.spent_ms, 1)
     print_line("score ${r.score.to_text()}")
+    print_line("steps ${r.stats.steps}")
     print_line("moves/s ${r.stats.moves * 1000 / ms}")
     if dump {
         for e in 0..r.sol.count(bloodfold.examples.employees.SHIFT) {
