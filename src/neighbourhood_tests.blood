@@ -1,0 +1,17 @@
+namespace bloodfold
+
+test "combinations and permutations by index are complete and distinct" {
+    let n: u64 = 7
+    let k: u64 = 3
+    let seen: Set<Vec<u64>> = Set.new()
+    for i in 0..choose(n, k) {
+        let c = nth_combination(n, k, i)
+        assert c.len() == k
+        for j in 1..k { assert c[j - 1] < c[j] }
+        assert seen.insert(c)
+    }
+    assert seen.len() == 35
+    let perms: Set<Vec<u64>> = Set.new()
+    for i in 0..factorial(4) { assert perms.insert(nth_permutation(4, i)) }
+    assert perms.len() == 24
+}

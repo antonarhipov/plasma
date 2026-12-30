@@ -43,10 +43,54 @@ fn max_list_len<S, C>(d: Director<S, C>, lv: u64) -> u64 {
     m
 }
 
+fn factorial(n: u64) -> u64 { if n <= 1 { 1 } else { n * factorial(n - 1) } }
+
+/// n choose k.
+fn choose(n: u64, k: u64) -> u64 {
+    if k > n { return 0 }
+    let r: u64 = 1
+    for i in 0..k { r = r * (n - i) / (i + 1) }
+    r
+}
+
+/// The `idx`-th k-subset of 0..n in lexicographic order, sorted.
+fn nth_combination(n: u64, k: u64, idx: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let rest = idx
+    let x: u64 = 0
+    while out.len() < k && x < n {
+        let left = k - out.len()
+        let c = choose(n - x - 1, left - 1)
+        if rest < c {
+            out.push(x)
+        } else {
+            rest -= c
+        }
+        x += 1
+    }
+    out
+}
+
+/// The `idx`-th permutation of 0..n in lexicographic order.
+fn nth_permutation(n: u64, idx: u64) -> Vec<u64> {
+    let pool: Vec<u64> = []
+    for i in 0..n { pool.push(i) }
+    let out: Vec<u64> = []
+    let rest = idx
+    for i in 0..n {
+        let f = factorial(n - 1 - i)
+        let j = rest / f
+        rest = rest % f
+        out.push(pool[j])
+        let _ = pool.remove(j) ?? 0
+    }
+    out
+}
+
 fn gcd(a: u64, b: u64) -> u64 { if b == 0 { a } else { gcd(b, a % b) } }
 
-/// Moves sampled at random per step for selectors that have no ordered form (pillar, sublist,
-/// k-opt and ruin-and-recreate moves).
+/// Moves sampled at random per step for selectors that have no ordered form: pillar moves
+/// (random-only in Timefold too: sub-pillars grow exponentially) and ruin and recreate.
 const SAMPLES: u64 = 100
 
 const SHUFFLE_MAX: u64 = 65536
@@ -91,6 +135,36 @@ pub fn Neighbourhood.build<S, C>(d: Director<S, C>, mv: Movable, sels: Vec<Selec
                     if sel.list >= 0 && sel.list.to_u64() != lv { continue }
                     let ml = max_list_len(d, lv)
                     blocks.push(Block { kind: .TwoOpt, id: lv.to_u32(), n1: mv.owners[lv].len(), n2: ml, n3: ml + 1, sel })
+                }
+            },
+            .SubListChange => {
+                for lv in 0..d.model.lists.len() {
+                    if sel.list >= 0 && sel.list.to_u64() != lv { continue }
+                    let no = mv.owners[lv].len()
+                    let ml = max_list_len(d, lv)
+                    let ms = if sel.max_sub > 0 { std.num.min(sel.max_sub, ml) } else { ml }
+                    // (from entity, start) x length x (to entity, index, reversed)
+                    blocks.push(Block { kind: .SubListChange, id: lv.to_u32(), n1: no * ml, n2: ms, n3: no * (ml + 1) * 2, sel })
+                }
+            },
+            .SubListSwap => {
+                for lv in 0..d.model.lists.len() {
+                    if sel.list >= 0 && sel.list.to_u64() != lv { continue }
+                    let no = mv.owners[lv].len()
+                    let ml = max_list_len(d, lv)
+                    let ms = if sel.max_sub > 0 { std.num.min(sel.max_sub, ml) } else { ml }
+                    // (entity, start, length) x (entity, start, length) x reversed
+                    blocks.push(Block { kind: .SubListSwap, id: lv.to_u32(), n1: no * ml * ms, n2: no * ml * ms, n3: 2, sel })
+                }
+            },
+            .KOpt => {
+                for lv in 0..d.model.lists.len() {
+                    if sel.list >= 0 && sel.list.to_u64() != lv { continue }
+                    let k = std.num.max(sel.k, 2)
+                    // entity x cut combination x (piece order, reversal mask)
+                    let cuts = choose(max_list_len(d, lv) + 1, k)
+                    let orders = factorial(k - 1) * (1 << (k - 1))
+                    blocks.push(Block { kind: .KOpt, id: lv.to_u32(), n1: mv.owners[lv].len(), n2: cuts, n3: orders, sel })
                 }
             },
             _ => { blocks.push(Block { kind: sel.kind, id: 0, n1: SAMPLES, n2: 1, n3: 1, sel }) },
@@ -175,6 +249,41 @@ pub fn Neighbourhood.at<S, C>(n: Neighbourhood, d: Director<S, C>, mv: Movable, 
             .TwoOpt => {
                 let e = mv.owners[b.id.to_u64()][x1]
                 .Some(.List(.TwoOpt { lv: b.id, e, i: x2, j: x3 }))
+            },
+            .SubListChange => {
+                let li = b.id.to_u64()
+                let ml = max_list_len(d, li)
+                let no = mv.owners[li].len()
+                let fe = mv.owners[li][x1 / ml]
+                let fi = x1 % ml
+                let len = x2 + 1
+                let rev = x3 % 2 == 1
+                let rest = x3 / 2
+                let te = mv.owners[li][(rest / (ml + 1)) % no]
+                let ti = rest % (ml + 1)
+                .Some(.List(.SubChange { lv: b.id, fe, fi, len, te, ti, rev }))
+            },
+            .SubListSwap => {
+                if x1 >= x2 { return .None }
+                let li = b.id.to_u64()
+                let ml = max_list_len(d, li)
+                let ms = b.n1 / (mv.owners[li].len() * ml)
+                let e1 = mv.owners[li][x1 / (ml * ms)]
+                let i1 = (x1 / ms) % ml
+                let l1 = x1 % ms + 1
+                let e2 = mv.owners[li][x2 / (ml * ms)]
+                let i2 = (x2 / ms) % ml
+                let l2 = x2 % ms + 1
+                .Some(.List(.SubSwap { lv: b.id, e1, i1, l1, e2, i2, l2, rev: x3 == 1 }))
+            },
+            .KOpt => {
+                let li = b.id.to_u64()
+                let e = mv.owners[li][x1]
+                let k = std.num.max(b.sel.k, 2)
+                let cuts = nth_combination(max_list_len(d, li) + 1, k, x2)
+                let masks = 1 << (k - 1)
+                let order = nth_permutation(k - 1, x3 / masks)
+                .Some(.List(.KOpt { lv: b.id, e, cuts, order, rev: x3 % masks }))
             },
             _ => b.sel.random_move(d, mv, mut rng),
         }

@@ -139,3 +139,75 @@ test "original-order list neighbourhood with step assert" {
     assert r.score == r.stats.best
     assert r.score.without_init() == bloodfold.examples.vrp.easy_score(r.sol)
 }
+
+fn count_doable(d: bloodfold.Director<bloodfold.examples.vrp.Fleet, bloodfold.Network<bloodfold.examples.vrp.Fleet>>, sel: bloodfold.Selector) -> u64 {
+    let mv = bloodfold.Movable.of(d)
+    let r = std.rand.seeded(0)
+    let nb = bloodfold.Neighbourhood.build(d, mv, [sel], .Original, mut r)
+    let n: u64 = 0
+    for k in 0..nb.total {
+        if nb.at(d, mv, k, mut r) is .Some(_) { n += 1 }
+    }
+    n
+}
+
+test "ordered sublist and k-opt neighbourhoods are exactly the doable moves" {
+    let f = bloodfold.examples.vrp.generate(1, 5, 2)
+    let m = bloodfold.examples.vrp.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let lv = bloodfold.examples.vrp.L_VISITS
+    s.set_list(lv, 0, [0, 1, 2, 3, 4])
+    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.vrp.constraints())
+    // Sublist change, lengths up to 2, one list of 5: count by hand.
+    let want: u64 = 0
+    for fi in 0..5 {
+        for len in 1..3 {
+            if fi + len > 5 { continue }
+            for ti in 0..(5 - len + 1) {
+                for rv in 0..2 {
+                    let rev = rv == 1
+                    if rev && len == 1 { continue }
+                    if ti == fi && !rev { continue }
+                    want += 1
+                }
+            }
+        }
+    }
+    assert count_doable(d, bloodfold.Selector { kind: .SubListChange, max_sub: 2 }) == want
+    // 3-opt on 5 elements: C(6, 3) cut sets x 2 orders x 4 reversal masks, minus the moves
+    // that leave the list as it is (pieces in order, only length-1 pieces reversed).
+    let kw: u64 = 0
+    for c0 in 0..6 {
+        for c1 in (c0 + 1)..6 {
+            for c2 in (c1 + 1)..6 {
+                let one1: u64 = if c1 - c0 == 1 { 1 } else { 0 }
+                let one2: u64 = if c2 - c1 == 1 { 1 } else { 0 }
+                kw += 8 - (1 + one1) * (1 + one2)
+            }
+        }
+    }
+    assert count_doable(d, bloodfold.Selector.k_opt(3)) == kw
+}
+
+test "ordered sublist and k-opt selectors solve with step assert" {
+    let f = bloodfold.examples.vrp.generate(2, 12, 8)
+    let m = bloodfold.examples.vrp.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
+        phases: [
+            .Construction(bloodfold.Construction {}),
+            .LocalSearch(bloodfold.LocalSearch {
+                acceptor: bloodfold.Acceptor.tabu(1),
+                accepted_count_limit: 300,
+                order: .Shuffled,
+                selectors: [bloodfold.Selector { kind: .SubListChange, max_sub: 3 }, bloodfold.Selector { kind: .SubListSwap, max_sub: 3 }, bloodfold.Selector.k_opt(3)],
+            }),
+        ],
+        term: bloodfold.Termination { steps: 100 },
+        env: .StepAssert,
+    }
+    let r = bloodfold.solve(move m, move s, bloodfold.examples.vrp.constraints(), cfg)
+    assert r.stats.corruptions == 0
+    assert r.stats.steps == 100
+    assert r.score.without_init() == bloodfold.examples.vrp.easy_score(r.sol)
+}

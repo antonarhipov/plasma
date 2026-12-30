@@ -207,9 +207,12 @@ pub fn Director.list_doable<S, C>(d: Director<S, C>, m: ListMove) -> bool {
         .SubChange { lv, fe, fi, len, te, ti, rev } => {
             if !d.list_slot_free(lv, fe, fi) || !d.list_slot_free(lv, te, ti) { return false }
             if fe == te && fi == ti && !rev { return false }
+            // Reversing one element is the same move as not reversing it.
+            if rev && len == 1 { return false }
             d.realize_list(m).is_some()
         },
         .SubSwap { lv, e1, i1, l1, e2, i2, l2, rev } => {
+            if rev && l1 == 1 && l2 == 1 { return false }
             d.list_slot_free(lv, e1, i1) && d.list_slot_free(lv, e2, i2) && d.realize_list(m).is_some()
         },
         .TwoOpt { lv, e, i, j } => {

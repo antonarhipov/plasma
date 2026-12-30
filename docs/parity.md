@@ -26,10 +26,14 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
   Annealing, Tabu (entity, value, move, undo-move; aspiration), Great Deluge, Step Counting
   Hill Climbing; forager accepted count limit and pick early; random tie breaking. Selection
   order: random, original, shuffled, sorted (by difficulty); probabilistic entity selection by
-  weight.
+  weight. Under non-random orders change, swap, list change, list swap, sublist change, sublist
+  swap, 2-opt and k-opt moves are enumerated; pillar moves stay random, as in Timefold ("a
+  `pillarSelector` only supports JIT random selection").
 - **Moves**: change, swap, pillar change, pillar swap, ruin and recreate (basic variables);
   list change, list swap, sublist change, sublist swap (both with reversal), 2-opt, k-opt
-  (intra-route, any k), ruin and recreate (list); weighted union of selectors.
+  (any k; on one entity's list, like Timefold's `KOptListMove`, which "selects an entity, remove
+  `k` edges from its list variable, and add `k` new edges"), ruin and recreate (list); weighted
+  union of selectors.
 - **Exhaustive search**: brute force, branch and bound.
 - **Termination**: time spent, unimproved time, step count, unimproved step count, move count,
   score calculation count, best score limit, feasible, diminished returns; OR / AND.
@@ -68,8 +72,7 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
   `SolverJob` trait): Blood won't move a `Model` or a function pointer across tasks. Results
   come back as variable values, not as a `Sol<S>`. Fact changes are data (`FactChange`) applied
   by a function in the config, not closures as in Timefold.
-- k-opt is intra-route only.
 - Shuffled selection is a uniform shuffle up to 65536 moves per step and an affine permutation
-  of move indexes above that. Pillar, sublist, k-opt and ruin-and-recreate selectors are
-  sampled (100 per step) under non-random orders rather than enumerated.
+  of move indexes above that. Ruin-and-recreate (random by nature) is sampled, 100 per step,
+  under non-random orders.
 - Spring Boot, Quarkus, JSON/JPA integrations (out of scope).
