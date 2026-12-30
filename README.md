@@ -109,8 +109,10 @@ current name drops the echo of Timefold's, while the credit below stays.
 
 Plasma follows the design of [Timefold Solver](https://github.com/TimefoldAI/timefold-solver)
 and its predecessor [OptaPlanner](https://www.optaplanner.org/) (both Apache-2.0); it is not
-affiliated with or endorsed by Timefold. No Timefold source, documentation or data was copied; the
-Enterprise Edition was not consulted. The algorithms come from the literature:
+affiliated with or endorsed by Timefold. Timefold Community Edition 2.8.0 and 2.9.0 was the
+reference for behaviour, and the parts that must draw the same random numbers as Timefold (move
+selection, sublist, pillar and k-opt moves) are ports of its Apache-2.0 code; [NOTICE](NOTICE)
+lists the files. The Enterprise Edition was not consulted. The algorithms come from the literature:
 
 - Late Acceptance: E. K. Burke, Y. Bykov, "The late acceptance hill-climbing heuristic", EJOR 2017.
 - Diversified Late Acceptance: M. Namazi, C. Sanderson, M. A. H. Newton, A. Sattar, "Diversified Late Acceptance Search", AI 2018.
@@ -120,3 +122,10 @@ Enterprise Edition was not consulted. The algorithms come from the literature:
 - Step Counting Hill Climbing: Y. Bykov, S. Petrovic, "A step counting hill climbing algorithm applied to university examination timetabling", J. Scheduling, 2016.
 - Ruin and recreate: G. Schrimpf, J. Schneider, H. Stamm-Wilbrandt, G. Dueck, "Record breaking optimization results using the ruin and recreate principle", J. Comp. Phys., 2000.
 - Incremental matching network: C. Forgy, "Rete: A fast algorithm for the many pattern/many object pattern match problem", AI 1982.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). The agent skills in
+`.agents/skills` come from [antonarhipov/agentskills](https://github.com/antonarhipov/agentskills);
+`05-playwright` carries its own Apache-2.0 licence and NOTICE (it derives from Microsoft's
+playwright-cli).

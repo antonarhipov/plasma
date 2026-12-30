@@ -1,0 +1,23 @@
+Plasma
+Copyright 2026 Anton Arhipov
+
+This product includes code ported from Timefold Solver Community Edition
+(https://github.com/TimefoldAI/timefold-solver), versions 2.8.0 and 2.9.0,
+licensed under the Apache License, Version 2.0. The port translates Java to
+Blood and restructures it; the Timefold Solver Enterprise Edition was not used.
+
+The files that follow Timefold's code most closely:
+
+- src/kopt.blood: random k-opt moves (KOptListMoveIterator, KOptDescriptor and
+  the k-opt move builder).
+- src/selector.blood and src/neighbourhood.blood: the order of random draws in
+  move selection, unfolding of selectors, sublist, pillar, probabilistic and
+  shuffled selection.
+- src/list.blood: list, sublist and 2-opt move semantics and doability rules.
+
+src/jrandom.blood reproduces the linear congruential generator documented for
+java.util.Random, so that runs draw the same numbers as Timefold's.
+
+The rest of Plasma (Constraint Streams, scoring, construction heuristics,
+acceptors, termination) follows Timefold's documented behaviour; the algorithms
+are credited to their published sources in README.md.

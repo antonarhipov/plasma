@@ -1,5 +1,8 @@
 namespace plasma
 
+// Ported from Timefold Solver Community Edition 2.8.0 / 2.9.0 (Apache-2.0): KOptListMoveIterator,
+// KOptDescriptor and the k-opt move builder, translated to Blood. See NOTICE.
+//
 // Random k-opt for k >= 3, as Timefold's KOptListMoveIterator draws and builds it: pick removed
 // edges one endpoint at a time, check the resulting tour is one cycle (patching extra cycles
 // with more removed edges when k leaves room), then turn the descriptor into a sequence of
