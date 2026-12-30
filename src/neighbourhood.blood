@@ -7,8 +7,8 @@ pub enum SelectionOrder {
     Random,
     /// Every move once per step, in entity and value order.
     Original,
-    /// Every move once per step, in a fresh random order: a uniform shuffle up to 65536 moves,
-    /// an affine permutation of the move indexes above that.
+    /// Every move once per step, in a fresh uniformly random order (a lazy Fisher-Yates
+    /// shuffle: memory grows with the moves a step evaluates, not with the neighbourhood).
     Shuffled,
     /// Like Original, with entities sorted by difficulty, most difficult first.
     Sorted,
@@ -19,7 +19,14 @@ pub enum SelectionOrder {
 struct Block { kind: SelectorKind, id: u32, n1: u64, n2: u64, n3: u64, sel: Selector }
 
 /// The moves of one step, addressed by index; built lazily from the selectors.
-pub struct Neighbourhood { blocks: Vec<Block>, total: u64, mult: u64, add: u64, perm: Vec<u64> }
+pub struct Neighbourhood {
+    blocks: Vec<Block>,
+    total: u64,
+    shuffled: bool,
+    /// Lazy Fisher-Yates: the slots swapped so far (slot -> move index); absent slots hold
+    /// their own index.
+    swapped: Map<u64, u64>,
+}
 
 /// Movable entities in the order `order` asks for.
 pub fn Movable.ordered<S, C>(d: Director<S, C>, order: SelectionOrder) -> Movable {
@@ -87,13 +94,11 @@ fn nth_permutation(n: u64, idx: u64) -> Vec<u64> {
     out
 }
 
-fn gcd(a: u64, b: u64) -> u64 { if b == 0 { a } else { gcd(b, a % b) } }
 
 /// Moves sampled at random per step for selectors that have no ordered form: pillar moves
 /// (random-only in Timefold too: sub-pillars grow exponentially) and ruin and recreate.
 const SAMPLES: u64 = 100
 
-const SHUFFLE_MAX: u64 = 65536
 
 pub fn Neighbourhood.build<S, C>(d: Director<S, C>, mv: Movable, sels: Vec<Selector>, order: SelectionOrder, mut rng: std.rand.Rng) -> Neighbourhood {
     let blocks: Vec<Block> = []
@@ -172,33 +177,24 @@ pub fn Neighbourhood.build<S, C>(d: Director<S, C>, mv: Movable, sels: Vec<Selec
     }
     let total: u64 = 0
     for b in blocks { total += b.n1 * b.n2 * b.n3 }
-    let mult: u64 = 1
-    let add: u64 = 0
-    let perm: Vec<u64> = []
-    if order == .Shuffled && total > 1 && total <= SHUFFLE_MAX {
-        perm = Vec.with_capacity(total)
-        for i in 0..total { perm.push(i) }
-        rng.shuffle(mut perm)
-    } else if order == .Shuffled && total > 1 {
-        // A multiplier coprime with the total makes k -> (mult * k + add) % total a permutation.
-        for _ in 0..64 {
-            // Below 2^31 so mult * k stays in u64 for neighbourhoods under 2^32 moves.
-            let m = 1 + rng.below(std.num.min(total - 1, 2147483647))
-            if gcd(m, total) == 1 {
-                mult = m
-                break
-            }
-        }
-        add = rng.below(total)
-    }
-    Neighbourhood { blocks, total, mult, add, perm }
+    Neighbourhood { blocks, total, shuffled: order == .Shuffled, swapped: Map.new() }
 }
 
-/// The `k`-th index of the walk.
-pub fn Neighbourhood.index(n: Neighbourhood, k: u64) -> u64 {
-    if !n.perm.is_empty() { return n.perm[k] }
-    if n.mult == 1 && n.add == 0 { return k }
-    (n.mult * k % n.total + n.add) % n.total
+/// An empty neighbourhood (for random selection, which doesn't walk one).
+pub fn Neighbourhood.empty() -> Neighbourhood {
+    Neighbourhood { blocks: [], total: 0, shuffled: false, swapped: Map.new() }
+}
+
+/// The `k`-th move index of the walk; call it for k = 0, 1, 2, ... in order.
+pub fn Neighbourhood.index(mut n: Neighbourhood, k: u64, mut rng: std.rand.Rng) -> u64 {
+    if !n.shuffled { return k }
+    // Swap slot k with a random slot in k..total and take what lands in k.
+    let j = k + rng.below(n.total - k)
+    let at_k = n.swapped.lookup(k) ?? k
+    let at_j = n.swapped.lookup(j) ?? j
+    n.swapped.insert(j, at_k)
+    n.swapped.remove(k)
+    at_j
 }
 
 /// The move at index `i`, or `.None` when that slot holds no doable move.

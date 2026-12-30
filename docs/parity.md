@@ -68,13 +68,16 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
 - Timefold's Bavet updates tuples in place when a join key doesn't change; bloodfold retracts and
   re-inserts the changed entity's tuples. It is still faster on the school timetabling benchmark.
 
-## Not yet
+## Adapted to Blood
 
 - `SolverManager` jobs are plain data that build their problem inside the worker (a
   `SolverJob` trait): Blood won't move a `Model` or a function pointer across tasks. Results
   come back as variable values, not as a `Sol<S>`. Fact changes are data (`FactChange`) applied
   by a function in the config, not closures as in Timefold.
-- Shuffled selection is a uniform shuffle up to 65536 moves per step and an affine permutation
-  of move indexes above that. Ruin-and-recreate (random by nature) is sampled, 100 per step,
-  under non-random orders.
-- Spring Boot, Quarkus, JSON/JPA integrations (out of scope).
+- Ruin-and-recreate (random by nature) is sampled, 100 per step, under non-random orders.
+
+## Out of scope
+
+- Enterprise Edition features (nearby selection, multithreaded incremental solving, partitioned
+  search, multistage moves, score analysis diffs).
+- Spring Boot, Quarkus, JSON/JPA integrations and XML/YAML solver configuration.
