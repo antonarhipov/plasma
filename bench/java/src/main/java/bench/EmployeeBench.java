@@ -164,7 +164,9 @@ public class EmployeeBench {
     public static void main(String[] args) {
         long secs = args.length > 0 ? Long.parseLong(args[0]) : 10;
         long seed = args.length > 2 ? Long.parseLong(args[2]) : 1;
-        Roster problem = generate(30, 14, seed);
+        int ne = args.length > 4 ? Integer.parseInt(args[4]) : 30;
+        int nd = args.length > 5 ? Integer.parseInt(args[5]) : 14;
+        Roster problem = generate(ne, nd, seed);
         System.out.println("skills checksum " + problem.employees.stream().mapToInt(Employee::skills).sum()
                 + ", shift skill checksum " + problem.shifts.stream().mapToInt(s -> s.skill).sum());
         if (args.length > 1 && args[1].equals("score")) {
@@ -204,6 +206,11 @@ public class EmployeeBench {
             var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig()
                     .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.valueOf(type));
             cfg.setPhaseConfigList(List.of(ch));
+        }
+        if (args.length > 3 && args[3].startsWith("ex:")) {
+            var ex = new ai.timefold.solver.core.config.exhaustivesearch.ExhaustiveSearchPhaseConfig()
+                    .withExhaustiveSearchType(ai.timefold.solver.core.config.exhaustivesearch.ExhaustiveSearchType.valueOf(args[3].substring(3)));
+            cfg.setPhaseConfigList(List.of(ex));
         }
         var solver = SolverFactory.<Roster>create(cfg).buildSolver();
         long t0 = System.nanoTime();

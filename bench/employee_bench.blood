@@ -35,7 +35,11 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let dump = if std.sys.Env.arg(1) is .Some(a) { a == "dump" } else { false }
     let seed: u64 = 1
     if std.sys.Env.arg(2) is .Some(a) { seed = std.num.parse_u64(a) ?? 1 }
-    let f = bloodfold.examples.employees.generate(30, 14, seed)
+    let ne: u64 = 30
+    let nd: u64 = 14
+    if std.sys.Env.arg(4) is .Some(a) { ne = std.num.parse_u64(a) ?? 30 }
+    if std.sys.Env.arg(5) is .Some(a) { nd = std.num.parse_u64(a) ?? 14 }
+    let f = bloodfold.examples.employees.generate(ne, nd, seed)
     print_line(checksums(f))
     let m = bloodfold.examples.employees.model(f)
     m.set_difficulty(bloodfold.examples.employees.SHIFT, shift_difficulty)
@@ -63,7 +67,10 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                 order: .Original,
             }),
         ]
-    } else if ch_only { [.Construction(bloodfold.Construction { kind })] } else { [] }
+    } else if ch_only { [.Construction(bloodfold.Construction { kind })] }
+    else if ch_arg == "ex:BRUTE_FORCE" { [.Exhaustive(bloodfold.Exhaustive { kind: .BruteForce })] }
+    else if ch_arg == "ex:BRANCH_AND_BOUND" { [.Exhaustive(bloodfold.Exhaustive {})] }
+    else { [] }
     let cfg = bloodfold.SolverConfig<bloodfold.examples.employees.Staff> { term: bloodfold.Termination.spent_seconds(secs), phases }
     let r = bloodfold.solve(move m, move s, bloodfold.examples.employees.constraints(), cfg)
     let ms = std.num.max(r.stats.spent_ms, 1)

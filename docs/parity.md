@@ -81,6 +81,14 @@ becomes the best solution, even when it scores worse than the partial one; and t
 placers (value queue, cheapest insertion) take entities most difficult first and values weakest
 first.
 
+Exhaustive search (bench `ex:BRUTE_FORCE`, `ex:BRANCH_AND_BOUND`, 4 employees, 1 day, seeds
+1-3) reaches the same optimal score on both sides. The solutions themselves can differ, because a
+small roster has several optima. Like Timefold, branch and bound prunes on the partial score
+only when the model declares that scores only drop as variables get assigned
+(`Exhaustive.trend: .OnlyDown`, Timefold's `initializingScoreTrend`). Before this check
+bloodfold always pruned, which is unsound for employee scheduling: assigning a shift lifts the
+unassigned penalty.
+
 ## Different by design
 
 - Objects are indices, not Java objects; facts live in a user type `S`, variable values in

@@ -57,9 +57,16 @@ pub struct LocalSearch {
 @derive(Copy, std.Eq, std.Show)
 pub enum ExhaustiveKind { BruteForce, BranchAndBound }
 
+/// How the score moves as more variables get assigned. Branch and bound prunes on the partial
+/// score only when it can only go down; with `.Any` (the default, as in Timefold) nothing is
+/// pruned by bound.
+@derive(Copy, std.Eq, std.Show)
+pub enum InitializingTrend { Any, OnlyDown }
+
 @derive(Copy)
 pub struct Exhaustive {
     kind: ExhaustiveKind = .BranchAndBound,
+    trend: InitializingTrend = .Any,
     term: Termination = Termination {},
 }
 
@@ -711,9 +718,9 @@ fn dfs<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, mut d: Director<S, C>
         d.set(var, e, x)
         r.p.moves += 1
         p.moves += 1
-        let prune = if ex.kind == .BranchAndBound {
-            // Scores only go down as more variables get assigned (penalty-only models),
-            // so the partial score is an optimistic bound.
+        let prune = if ex.kind == .BranchAndBound && ex.trend == .OnlyDown {
+            // Scores only go down as more variables get assigned, so the partial score is an
+            // optimistic bound.
             if best_local is .Some(b) { !d.score().without_init().better_than(b.without_init()) } else { false }
         } else { false }
         if !prune {

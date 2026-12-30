@@ -106,6 +106,10 @@ test "exhaustive search finds the optimum" {
     let bf: Vec<bloodfold.Phase> = [.Exhaustive(bloodfold.Exhaustive { kind: .BruteForce })]
     let r2 = solve_queens(4, move bf, .Reproducible)
     assert r2.score == bloodfold.Score.simple(0)
+    // Queens only penalizes, so pruning on the partial score is sound.
+    let od: Vec<bloodfold.Phase> = [.Exhaustive(bloodfold.Exhaustive { trend: .OnlyDown })]
+    let r3 = solve_queens(6, move od, .Reproducible)
+    assert r3.score == bloodfold.Score.simple(0)
 }
 
 test "pinned entities stay put" {
