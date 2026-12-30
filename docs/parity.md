@@ -85,6 +85,10 @@ these Timefold rules:
   recreate in value order;
 - a list change draws its value, then one number over entity starts, slots after values and
   unassigned, then the entity or value it names;
+- k-opt at k = 2 (Timefold's default) draws the k, an origin value and a second value, and
+  is Timefold's 2-opt: on one list a reversal with Timefold's rotation, across two lists a
+  tail swap;
+- the default list union is Timefold's: list change, list swap, k-opt with k = 2;
 - a tie between finalists is one draw over all of them, in evaluation order.
 
 With seed 0 on both sides (Timefold's default), the final solutions are identical, entity
@@ -95,6 +99,7 @@ for entity:
 | Default local search: late acceptance, random change and swap | employees | 5000 | 1-5 |
 | Default local search, two variables per entity | school, 400 lessons | 20000 | 1 |
 | Late acceptance, random list change and list swap | routing, 3 x 20 | 2000 | 1-5 |
+| Default local search: list change, list swap, 2-opt | routing, 3 x 20 and 8 x 120 | 3000 | 1-5 |
 | Ruin and recreate only (late acceptance) | employees | 2000 | 1-5 |
 | List ruin and recreate only (late acceptance) | routing, 3 x 40 | 500 | 1-3 |
 | Default search, ruin and recreate and tabu from a warm start with 16 pinned shifts | employees | 300-1000 | 1 |
@@ -203,8 +208,8 @@ employee assignments, every constraint's total equals bloodfold's.
 **1. Random selectors not yet on Timefold's draw order.** These moves follow Timefold's
 definitions, but they draw their random numbers in a different order, so runs that use them
 agree only in distribution:
-- k-opt (part of Timefold's default list union with list change and list swap), sublist
-  change and sublist swap;
+- k-opt with k of 3 or more (Timefold's k-opt can span several lists; bloodfold's stays on
+  one), sublist change and sublist swap;
 - pillar moves with sub-pillars;
 - the SHUFFLED selection order, and probabilistic entity selection by weight.
 

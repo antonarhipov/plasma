@@ -55,12 +55,10 @@ pub fn default_selectors<S>(m: Model<S>) -> Vec<Selector> {
         out.push(Selector.swap())
     }
     if !m.lists.is_empty() {
+        // Timefold's default list union: list change, list swap, k-opt with k = 2.
         out.push(Selector.list_change())
         out.push(Selector.list_swap())
-        out.push(Selector.sublist_change())
-        out.push(Selector.sublist_swap())
-        out.push(Selector.two_opt())
-        out.push(Selector.k_opt(3))
+        out.push(Selector.k_opt(2))
     }
     out
 }
@@ -338,6 +336,21 @@ fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: JRand
             .TwoOpt { lv, e, i, j: std.num.min(j, n) }
         },
         .KOpt => {
+            if sel.k == 2 {
+                // Timefold's k-opt selector at k = 2: one draw over the k distribution (a single
+                // entry), then an origin value and a second value; the move takes the edges
+                // ending at both.
+                let _ = rng.below(1)
+                let a = rand_list_value(d, li, true, mut rng)
+                if a < 0 { return .None }
+                let b = rand_list_value(d, li, true, mut rng)
+                if b < 0 { return .None }
+                return .Some(.List(.TwoOptEnds {
+                    lv,
+                    e1: d.sol.owner[li][a.to_u64()], i1: d.sol.pos[li][a.to_u64()].to_u64(),
+                    e2: d.sol.owner[li][b.to_u64()], i2: d.sol.pos[li][b.to_u64()].to_u64(),
+                }))
+            }
             let e = rand_elem(owners, mut rng)
             let n = d.sol.lists[li][e.to_u64()].len()
             let k = std.num.max(sel.k, 2)

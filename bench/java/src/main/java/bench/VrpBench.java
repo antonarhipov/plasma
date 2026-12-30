@@ -167,6 +167,11 @@ public class VrpBench {
                     .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
             cfg.setPhaseConfigList(List.of(ch));
         }
+        if (args.length > 3 && args[3].equals("ls")) {
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig()
+                    .withTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
+            cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
+        }
         if (args.length > 3 && args[3].equals("rr")) {
             // First fit, then default late acceptance over list ruin and recreate only.
             var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig()

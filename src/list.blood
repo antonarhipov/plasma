@@ -19,6 +19,10 @@ pub enum ListMove {
     /// first and last pieces, and put the inner pieces in `order`; piece `order[i]` is reversed
     /// when bit `i` of `rev` is set.
     KOpt { lv: u32, e: i64, cuts: Vec<u64>, order: Vec<u64>, rev: u64 },
+    /// Timefold's 2-opt between the edges ending at (`e1`, `i1`) and (`e2`, `i2`): on one list,
+    /// reverse the stretch between them (wrapping, with Timefold's rotation); on two lists, swap
+    /// their tails.
+    TwoOptEnds { lv: u32, e1: i64, i1: u64, e2: i64, i2: u64 },
     /// Insert unassigned value `v` at (`te`, `ti`).
     Assign { lv: u32, v: i64, te: i64, ti: u64 },
     /// Take the element at (`e`, `i`) out of every list.
@@ -35,11 +39,50 @@ pub fn ListMove.to_text(m: ListMove) -> str {
         .SubChange { lv, fe, fi, len, te, ti, rev } => "sublist_change(l$lv $fe[$fi+$len] -> $te[$ti] rev=$rev)",
         .SubSwap { lv, e1, i1, l1, e2, i2, l2, rev } => "sublist_swap(l$lv $e1[$i1+$l1] <-> $e2[$i2+$l2] rev=$rev)",
         .TwoOpt { lv, e, i, j } => "two_opt(l$lv $e[$i..$j])",
+        .TwoOptEnds { lv, e1, i1, e2, i2 } => "two_opt(l$lv $e1[$i1] $e2[$i2])",
         .KOpt { lv, e, cuts, order, rev } => "k_opt(l$lv $e k=${cuts.len()})",
         .Assign { lv, v, te, ti } => "list_assign(l$lv v$v -> $te[$ti])",
         .Unassign { lv, e, i } => "list_unassign(l$lv $e[$i])",
         .RuinRecreate { lv, values } => "ruin_recreate(l$lv ${values.len()} values)",
     }
+}
+
+/// Timefold's 2-opt rotation for one list of length `n`.
+fn two_opt_shift(n: u64, first: u64, second: u64) -> i64 {
+    if first == 0 { return 0 - second.to_i64() }
+    if second < first {
+        // The mirrored index of the first element inside the wrapped flip is `second`.
+        return 0 - (first + second - 1).to_i64()
+    }
+    0
+}
+
+/// `Collections.rotate` on the elements from `from` on.
+fn rotate_from(mut v: Vec<i64>, from: u64, distance: i64) {
+    let m = v.len() - from
+    if m == 0 { return }
+    let dd = ((distance % m.to_i64()) + m.to_i64()) % m.to_i64()
+    let old = slice_vec(v, from, v.len())
+    for i in 0..m {
+        v[from + (i + dd.to_u64()) % m] = old[i]
+    }
+}
+
+/// Timefold's `FlipSublistAction.flipSublist`: reverse `[from, to)`, or when `to <= from` the
+/// wrapped stretch `[from, n)` then `[first_unpinned, to)` as one sequence.
+fn flip_sublist(mut v: Vec<i64>, first_unpinned: u64, from: u64, to: u64) {
+    if from < to {
+        let part = reversed(slice_vec(v, from, to))
+        for i in 0..part.len() { v[from + i] = part[i] }
+        return
+    }
+    let n = v.len()
+    let joined = slice_vec(v, from, n)
+    joined.append_copy(slice_vec(v, first_unpinned, to))
+    let r = reversed(move joined)
+    let head = n - from
+    for i in 0..head { v[from + i] = r[i] }
+    for i in 0..(to - first_unpinned) { v[first_unpinned + i] = r[head + i] }
 }
 
 fn reversed(move v: Vec<i64>) -> Vec<i64> {
@@ -149,6 +192,34 @@ fn Director.realize_list<S, C>(d: Director<S, C>, m: ListMove) -> Option<(u32, V
             out.append_copy(slice_vec(a, j, a.len()))
             .Some((lv, [e], [out]))
         },
+        .TwoOptEnds { lv, e1, i1, e2, i2 } => {
+            let li = lv.to_u64()
+            let a = d.sol.lists[li][e1.to_u64()].clone()
+            if e1 != e2 {
+                let b = d.sol.lists[li][e2.to_u64()].clone()
+                if i1 > a.len() || i2 > b.len() { return .None }
+                let na = slice_vec(a, 0, i1)
+                na.append_copy(slice_vec(b, i2, b.len()))
+                let nb = slice_vec(b, 0, i2)
+                nb.append_copy(slice_vec(a, i1, a.len()))
+                return .Some((lv, [e1, e2], [na, nb]))
+            }
+            let n = a.len()
+            if i1 >= n || i2 >= n { return .None }
+            let fu = d.sol.pinned_prefix[li][e1.to_u64()]
+            let shift = two_opt_shift(n, i1, i2)
+            let out = a
+            if i1 < i2 {
+                if i1 == 0 && shift > 0 { rotate_from(mut out, fu, shift) }
+                flip_sublist(mut out, fu, i1, i2)
+                if i1 == 0 && shift < 0 { rotate_from(mut out, fu, shift) }
+            } else {
+                if shift > 0 { rotate_from(mut out, fu, shift) }
+                flip_sublist(mut out, fu, i1, i2)
+                if shift < 0 { rotate_from(mut out, fu, shift) }
+            }
+            .Some((lv, [e1], [out]))
+        },
         .KOpt { lv, e, cuts, order, rev } => {
             let a = d.sol.lists[lv.to_u64()][e.to_u64()].clone()
             let k = cuts.len()
@@ -217,6 +288,13 @@ pub fn Director.list_doable<S, C>(d: Director<S, C>, m: ListMove) -> bool {
         },
         .TwoOpt { lv, e, i, j } => {
             j >= i + 2 && d.list_slot_free(lv, e, i) && d.realize_list(m).is_some()
+        },
+        .TwoOptEnds { lv, e1, i1, e2, i2 } => {
+            // Timefold: two lists always; one list when it rotates or spans two or more elements.
+            if e1 != e2 { return d.realize_list(m).is_some() }
+            let n = d.sol.lists[lv.to_u64()][e1.to_u64()].len()
+            let wide = if i2 > i1 { i2 - i1 >= 2 } else { i1 - i2 >= 2 }
+            (two_opt_shift(n, i1, i2) != 0 || wide) && d.realize_list(m).is_some()
         },
         .KOpt { lv, e, cuts, order, rev } => {
             if cuts.is_empty() || !d.list_slot_free(lv, e, cuts[0]) { return false }

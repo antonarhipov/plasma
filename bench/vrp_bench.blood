@@ -45,6 +45,8 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let lsr = if std.sys.Env.arg(3) is .Some(a) { a == "lsr" } else { false }
     // `rr`: late acceptance over list ruin and recreate only (Timefold's defaults, 5 to 40 visits).
     let rr = if std.sys.Env.arg(3) is .Some(a) { a == "rr" } else { false }
+    // `ls`: the default phases, local search step limited.
+    let dls = if std.sys.Env.arg(3) is .Some(a) { a == "ls" } else { false }
     let ls_steps: u64 = 0
     if std.sys.Env.arg(6) is .Some(a) { ls_steps = std.num.parse_u64(a) ?? 0 }
     let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
@@ -61,6 +63,11 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                     selectors: [bloodfold.Selector { kind: .ListChange }, bloodfold.Selector { kind: .ListSwap }],
                     term: bloodfold.Termination { steps: ls_steps },
                 }),
+            ]
+        } else if dls {
+            [
+                .Construction(bloodfold.Construction {}),
+                .LocalSearch(bloodfold.LocalSearch { term: bloodfold.Termination { steps: ls_steps } }),
             ]
         } else if rr {
             [
