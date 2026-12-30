@@ -107,3 +107,12 @@ pub fn SolverManager.close(move m: SolverManager) {
     for q in move changes { ChangeQueue.close(move q) }
     for a in move status { let _ = std.sync.Atomic.into_inner(move a) }
 }
+
+/// Loads a job's best solution into `s`, a solution of the same problem (built by the job's
+/// `build`): variable values and list contents. Call `Director.reset` (or start a new solve)
+/// afterwards to bring shadows and scores in line.
+pub fn Sol.load<S>(mut s: Sol<S>, r: JobResult) {
+    s.vars = r.vars.clone()
+    s.lists = r.lists.clone()
+    s.reindex_lists()
+}

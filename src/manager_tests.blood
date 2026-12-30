@@ -57,6 +57,11 @@ test "solver manager solves jobs in parallel" {
             assert mgr.status(out[i].id) == .Done
         }
         assert mgr.status(9) == .NotSolving
+        // Load a result back into a solution and rescore it from scratch.
+        let (m, sol, calc) = bloodfold.SolverJob.build(jobs[1])
+        sol.load(out[1])
+        let d = bloodfold.Director.new(move m, move sol, move calc)
+        assert d.score() == out[1].score
         bloodfold.SolverManager.close(move mgr)
     }
 }

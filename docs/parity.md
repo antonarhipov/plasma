@@ -82,9 +82,10 @@ best scores on employee scheduling.
 
 - `SolverManager` jobs are plain data that build their problem inside the worker (a
   `SolverJob` trait): Blood won't move a `Model` or a function pointer across tasks. Results
-  come back as variable values, not as a `Sol<S>`. Fact changes are data (`FactChange`) applied
+  come back as plain data; `Sol.load(result)` puts one into a solution of the same problem. Fact changes are data (`FactChange`) applied
   by a function in the config, not closures as in Timefold.
-- Ruin-and-recreate (random by nature) is sampled, 100 per step, under non-random orders.
+- Ruin-and-recreate picks its ruined values at random by design, so under non-random orders
+  it is sampled, 100 moves per step, rather than enumerated.
 
 ## Out of scope
 
