@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 @derive(Copy, std.Eq, std.Show)
 pub enum EnvMode {

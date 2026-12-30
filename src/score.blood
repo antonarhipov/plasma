@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// The number of score levels a `Score` can hold.
 pub const MAX_LEVELS: u64 = 6

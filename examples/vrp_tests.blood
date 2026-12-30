@@ -1,26 +1,26 @@
-namespace bloodfold.examples.vrp_tests
+namespace plasma.examples.vrp_tests
 
-fn lm(move m: bloodfold.ListMove) -> bloodfold.Move { .List(m) }
+fn lm(move m: plasma.ListMove) -> plasma.Move { .List(m) }
 
 test "list network matches easy score through random list moves" (seed: u64) {
-    let f = bloodfold.examples.vrp.generate(3, 20, seed + 1)
-    let m = bloodfold.examples.vrp.model(f)
-    let s = bloodfold.Sol.new(m, move f)
+    let f = plasma.examples.vrp.generate(3, 20, seed + 1)
+    let m = plasma.examples.vrp.model(f)
+    let s = plasma.Sol.new(m, move f)
     // Deal most visits round-robin, leave a few unassigned.
     let lists: Vec<Vec<i64>> = [[], [], []]
     for v in 0..18 { lists[v % 3].push(v.to_i64()) }
-    for e in 0..3 { s.set_list(bloodfold.examples.vrp.L_VISITS, e.to_i64(), lists[e].clone()) }
-    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.vrp.constraints())
-    let lv = bloodfold.examples.vrp.L_VISITS
-    assert d.score().without_init() == bloodfold.examples.vrp.easy_score(d.sol)
+    for e in 0..3 { s.set_list(plasma.examples.vrp.L_VISITS, e.to_i64(), lists[e].clone()) }
+    let d = plasma.Director.new(move m, move s, plasma.examples.vrp.constraints())
+    let lv = plasma.examples.vrp.L_VISITS
+    assert d.score().without_init() == plasma.examples.vrp.easy_score(d.sol)
     assert d.score().init == -2
-    let r = bloodfold.JRandom.new(seed.to_i64())
-    let mv = bloodfold.Movable.of(d)
-    let sels: Vec<bloodfold.Selector> = [
-        bloodfold.Selector.list_change(), bloodfold.Selector.list_swap(),
-        bloodfold.Selector.sublist_change(), bloodfold.Selector.sublist_swap(),
-        bloodfold.Selector.two_opt(), bloodfold.Selector.ruin_recreate(),
-        bloodfold.Selector.k_opt(3), bloodfold.Selector.k_opt(4),
+    let r = plasma.JRandom.new(seed.to_i64())
+    let mv = plasma.Movable.of(d)
+    let sels: Vec<plasma.Selector> = [
+        plasma.Selector.list_change(), plasma.Selector.list_swap(),
+        plasma.Selector.sublist_change(), plasma.Selector.sublist_swap(),
+        plasma.Selector.two_opt(), plasma.Selector.ruin_recreate(),
+        plasma.Selector.k_opt(3), plasma.Selector.k_opt(4),
     ]
     let done: u64 = 0
     for k in 0..400 {
@@ -29,7 +29,7 @@ test "list network matches easy score through random list moves" (seed: u64) {
         let before = d.score()
         let undo = d.do_move(x)
         done += 1
-        assert d.score().without_init() == bloodfold.examples.vrp.easy_score(d.sol)
+        assert d.score().without_init() == plasma.examples.vrp.easy_score(d.sol)
         // Undo half of them.
         if r.below(2) == 0 {
             let _ = d.do_move(undo)
@@ -40,7 +40,7 @@ test "list network matches easy score through random list moves" (seed: u64) {
     for e in 0..3 {
         let t: i64 = 0
         for v in d.sol.list(lv, e.to_i64()) { t += d.sol.facts.demand[v.to_u64()] }
-        assert d.sol.shadow(bloodfold.examples.vrp.SH_LOAD, e.to_i64()) == t
+        assert d.sol.shadow(plasma.examples.vrp.SH_LOAD, e.to_i64()) == t
     }
     // Every value sits in at most one list, at the position it records.
     for e in 0..3 {
@@ -53,39 +53,39 @@ test "list network matches easy score through random list moves" (seed: u64) {
 }
 
 test "solves a small routing problem" {
-    let f = bloodfold.examples.vrp.generate(3, 25, 9)
-    let m = bloodfold.examples.vrp.model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
-        term: bloodfold.Termination { steps: 3000 },
+    let f = plasma.examples.vrp.generate(3, 25, 9)
+    let m = plasma.examples.vrp.model(f)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<plasma.examples.vrp.Fleet> {
+        term: plasma.Termination { steps: 3000 },
         env: .StepAssert,
     }
-    let r = bloodfold.solve(move m, move s, bloodfold.examples.vrp.constraints(), cfg)
+    let r = plasma.solve(move m, move s, plasma.examples.vrp.constraints(), cfg)
     assert r.stats.corruptions == 0
     assert r.score.is_initialized()
-    assert r.score.without_init() == bloodfold.examples.vrp.easy_score(r.sol)
+    assert r.score.without_init() == plasma.examples.vrp.easy_score(r.sol)
     let total: u64 = 0
-    for e in 0..3 { total += r.sol.list_len(bloodfold.examples.vrp.L_VISITS, e.to_i64()) }
+    for e in 0..3 { total += r.sol.list_len(plasma.examples.vrp.L_VISITS, e.to_i64()) }
     assert total == 25
 }
 
 test "the returned routes are the best ones found" (seed: u64) {
-    let f = bloodfold.examples.vrp.generate(4, 30, seed + 40)
-    let m = bloodfold.examples.vrp.model(f)
-    let s = bloodfold.Sol.new(m, move f)
+    let f = plasma.examples.vrp.generate(4, 30, seed + 40)
+    let m = plasma.examples.vrp.model(f)
+    let s = plasma.Sol.new(m, move f)
     // Simulated annealing wanders off the best solution, so the final state differs from it.
-    let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
-        term: bloodfold.Termination { steps: 1500 },
+    let cfg = plasma.SolverConfig<plasma.examples.vrp.Fleet> {
+        term: plasma.Termination { steps: 1500 },
         seed,
         phases: [
-            .Construction(bloodfold.Construction {}),
-            .LocalSearch(bloodfold.LocalSearch { acceptor: .SimulatedAnnealing { start: bloodfold.Score.hard_soft(50, 500) } }),
+            .Construction(plasma.Construction {}),
+            .LocalSearch(plasma.LocalSearch { acceptor: .SimulatedAnnealing { start: plasma.Score.hard_soft(50, 500) } }),
         ],
     }
-    let r = bloodfold.solve(move m, move s, bloodfold.examples.vrp.constraints(), cfg)
+    let r = plasma.solve(move m, move s, plasma.examples.vrp.constraints(), cfg)
     assert r.score == r.stats.best
-    assert r.score.without_init() == bloodfold.examples.vrp.easy_score(r.sol)
-    let lv = bloodfold.examples.vrp.L_VISITS
+    assert r.score.without_init() == plasma.examples.vrp.easy_score(r.sol)
+    let lv = plasma.examples.vrp.L_VISITS
     for e in 0..4 {
         let l = r.sol.list(lv, e.to_i64())
         for i in 0..l.len {
@@ -96,54 +96,54 @@ test "the returned routes are the best ones found" (seed: u64) {
 }
 
 test "k-opt keeps every value and reorders pieces" {
-    let f = bloodfold.examples.vrp.generate(1, 8, 5)
-    let m = bloodfold.examples.vrp.model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let lv = bloodfold.examples.vrp.L_VISITS
+    let f = plasma.examples.vrp.generate(1, 8, 5)
+    let m = plasma.examples.vrp.model(f)
+    let s = plasma.Sol.new(m, move f)
+    let lv = plasma.examples.vrp.L_VISITS
     s.set_list(lv, 0, [0, 1, 2, 3, 4, 5, 6, 7])
-    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.vrp.constraints())
+    let d = plasma.Director.new(move m, move s, plasma.examples.vrp.constraints())
     // Cuts at 2, 4, 6: pieces [2,3] and [4,5] swap places; the second one placed is reversed.
-    let x: bloodfold.Move = .List(.KOpt { lv, e: 0, cuts: [2, 4, 6], order: [1, 0], rev: 2 })
+    let x: plasma.Move = .List(.KOpt { lv, e: 0, cuts: [2, 4, 6], order: [1, 0], rev: 2 })
     assert d.is_doable(x)
     let undo = d.do_move(x)
     let got = d.sol.list(lv, 0).to_vec()
     assert got == [0, 1, 4, 5, 3, 2, 6, 7]
-    assert d.score().without_init() == bloodfold.examples.vrp.easy_score(d.sol)
+    assert d.score().without_init() == plasma.examples.vrp.easy_score(d.sol)
     let _ = d.do_move(undo)
     assert d.sol.list(lv, 0).to_vec() == [0, 1, 2, 3, 4, 5, 6, 7]
     // The identity is not doable.
-    let id: bloodfold.Move = .List(.KOpt { lv, e: 0, cuts: [2, 4, 6], order: [0, 1], rev: 0 })
+    let id: plasma.Move = .List(.KOpt { lv, e: 0, cuts: [2, 4, 6], order: [0, 1], rev: 0 })
     assert !d.is_doable(id)
 }
 
 test "original-order list neighbourhood with step assert" {
-    let f = bloodfold.examples.vrp.generate(3, 15, 21)
-    let m = bloodfold.examples.vrp.model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
+    let f = plasma.examples.vrp.generate(3, 15, 21)
+    let m = plasma.examples.vrp.model(f)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<plasma.examples.vrp.Fleet> {
         phases: [
-            .Construction(bloodfold.Construction {}),
-            .LocalSearch(bloodfold.LocalSearch {
-                acceptor: bloodfold.Acceptor.tabu(2),
+            .Construction(plasma.Construction {}),
+            .LocalSearch(plasma.LocalSearch {
+                acceptor: plasma.Acceptor.tabu(2),
                 accepted_count_limit: 200,
                 order: .Original,
-                selectors: [bloodfold.Selector.list_change(), bloodfold.Selector.list_swap(), bloodfold.Selector.two_opt(), bloodfold.Selector.k_opt(3)],
+                selectors: [plasma.Selector.list_change(), plasma.Selector.list_swap(), plasma.Selector.two_opt(), plasma.Selector.k_opt(3)],
             }),
         ],
-        term: bloodfold.Termination { steps: 200 },
+        term: plasma.Termination { steps: 200 },
         env: .StepAssert,
     }
-    let r = bloodfold.solve(move m, move s, bloodfold.examples.vrp.constraints(), cfg)
+    let r = plasma.solve(move m, move s, plasma.examples.vrp.constraints(), cfg)
     assert r.stats.corruptions == 0
     assert r.stats.steps > 100
     assert r.score == r.stats.best
-    assert r.score.without_init() == bloodfold.examples.vrp.easy_score(r.sol)
+    assert r.score.without_init() == plasma.examples.vrp.easy_score(r.sol)
 }
 
-fn count_doable(d: bloodfold.Director<bloodfold.examples.vrp.Fleet, bloodfold.Network<bloodfold.examples.vrp.Fleet>>, sel: bloodfold.Selector) -> u64 {
-    let mv = bloodfold.Movable.of(d)
-    let r = bloodfold.JRandom.new(0)
-    let nb = bloodfold.Neighbourhood.build(d, mv, [sel], .Original, mut r)
+fn count_doable(d: plasma.Director<plasma.examples.vrp.Fleet, plasma.Network<plasma.examples.vrp.Fleet>>, sel: plasma.Selector) -> u64 {
+    let mv = plasma.Movable.of(d)
+    let r = plasma.JRandom.new(0)
+    let nb = plasma.Neighbourhood.build(d, mv, [sel], .Original, mut r)
     let n: u64 = 0
     for k in 0..nb.total {
         if nb.at(d, mv, k, mut r) is .Some(_) { n += 1 }
@@ -152,12 +152,12 @@ fn count_doable(d: bloodfold.Director<bloodfold.examples.vrp.Fleet, bloodfold.Ne
 }
 
 test "ordered sublist and k-opt neighbourhoods are exactly the doable moves" {
-    let f = bloodfold.examples.vrp.generate(1, 5, 2)
-    let m = bloodfold.examples.vrp.model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let lv = bloodfold.examples.vrp.L_VISITS
+    let f = plasma.examples.vrp.generate(1, 5, 2)
+    let m = plasma.examples.vrp.model(f)
+    let s = plasma.Sol.new(m, move f)
+    let lv = plasma.examples.vrp.L_VISITS
     s.set_list(lv, 0, [0, 1, 2, 3, 4])
-    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.vrp.constraints())
+    let d = plasma.Director.new(move m, move s, plasma.examples.vrp.constraints())
     // Sublist change, lengths up to 2, one list of 5: count by hand. As in Timefold, going back
     // to the same index is never doable, reversing or not.
     let want: u64 = 0
@@ -170,7 +170,7 @@ test "ordered sublist and k-opt neighbourhoods are exactly the doable moves" {
             }
         }
     }
-    assert count_doable(d, bloodfold.Selector { kind: .SubListChange, max_sub: 2 }) == want
+    assert count_doable(d, plasma.Selector { kind: .SubListChange, max_sub: 2 }) == want
     // 3-opt on 5 elements: C(6, 3) cut sets x 2 orders x 4 reversal masks, minus the moves
     // that leave the list as it is (pieces in order, only length-1 pieces reversed).
     let kw: u64 = 0
@@ -183,28 +183,28 @@ test "ordered sublist and k-opt neighbourhoods are exactly the doable moves" {
             }
         }
     }
-    assert count_doable(d, bloodfold.Selector.k_opt(3)) == kw
+    assert count_doable(d, plasma.Selector.k_opt(3)) == kw
 }
 
 test "ordered sublist and k-opt selectors solve with step assert" {
-    let f = bloodfold.examples.vrp.generate(2, 12, 8)
-    let m = bloodfold.examples.vrp.model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
+    let f = plasma.examples.vrp.generate(2, 12, 8)
+    let m = plasma.examples.vrp.model(f)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<plasma.examples.vrp.Fleet> {
         phases: [
-            .Construction(bloodfold.Construction {}),
-            .LocalSearch(bloodfold.LocalSearch {
-                acceptor: bloodfold.Acceptor.tabu(1),
+            .Construction(plasma.Construction {}),
+            .LocalSearch(plasma.LocalSearch {
+                acceptor: plasma.Acceptor.tabu(1),
                 accepted_count_limit: 300,
                 order: .Shuffled,
-                selectors: [bloodfold.Selector { kind: .SubListChange, max_sub: 3 }, bloodfold.Selector { kind: .SubListSwap, max_sub: 3 }, bloodfold.Selector.k_opt(3)],
+                selectors: [plasma.Selector { kind: .SubListChange, max_sub: 3 }, plasma.Selector { kind: .SubListSwap, max_sub: 3 }, plasma.Selector.k_opt(3)],
             }),
         ],
-        term: bloodfold.Termination { steps: 100 },
+        term: plasma.Termination { steps: 100 },
         env: .StepAssert,
     }
-    let r = bloodfold.solve(move m, move s, bloodfold.examples.vrp.constraints(), cfg)
+    let r = plasma.solve(move m, move s, plasma.examples.vrp.constraints(), cfg)
     assert r.stats.corruptions == 0
     assert r.stats.steps == 100
-    assert r.score.without_init() == bloodfold.examples.vrp.easy_score(r.sol)
+    assert r.score.without_init() == plasma.examples.vrp.easy_score(r.sol)
 }

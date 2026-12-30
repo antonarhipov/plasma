@@ -1,6 +1,6 @@
 /// Vehicle routing with capacities and time windows, on a list variable: each vehicle holds an
 /// ordered list of visits. Arrival time is a cascading shadow variable. The data is generated.
-namespace bloodfold.examples.vrp
+namespace plasma.examples.vrp
 
 pub struct Fleet {
     // Vehicles
@@ -53,11 +53,11 @@ fn dist(ax: i64, ay: i64, bx: i64, by: i64) -> i64 {
 }
 
 /// Travel distance into visit `v` from the previous visit (or the depot).
-pub fn leg_in(s: bloodfold.Sol<Fleet>, v: i64) -> i64 {
+pub fn leg_in(s: plasma.Sol<Fleet>, v: i64) -> i64 {
     let p = s.prev(L_VISITS, v)
     let f = s.facts
     let vi = v.to_u64()
-    if p == bloodfold.UNASSIGNED {
+    if p == plasma.UNASSIGNED {
         dist(f.depot_x, f.depot_y, f.x[vi], f.y[vi])
     } else {
         dist(f.x[p.to_u64()], f.y[p.to_u64()], f.x[vi], f.y[vi])
@@ -66,16 +66,16 @@ pub fn leg_in(s: bloodfold.Sol<Fleet>, v: i64) -> i64 {
 
 /// Arrival time: leave the previous visit when its service ends (or the depot at 0), travel,
 /// then wait for the time window to open.
-fn arrival(s: bloodfold.Sol<Fleet>, v: i64) -> i64 {
+fn arrival(s: plasma.Sol<Fleet>, v: i64) -> i64 {
     let p = s.prev(L_VISITS, v)
-    let depart = if p == bloodfold.UNASSIGNED { 0 } else {
+    let depart = if p == plasma.UNASSIGNED { 0 } else {
         s.shadow(SH_ARRIVAL, p) + s.facts.service[p.to_u64()]
     }
     std.num.max(depart + leg_in(s, v), s.facts.ready[v.to_u64()])
 }
 
 /// The leg from the vehicle's last visit back to the depot.
-pub fn leg_home(s: bloodfold.Sol<Fleet>, e: i64) -> i64 {
+pub fn leg_home(s: plasma.Sol<Fleet>, e: i64) -> i64 {
     let l = s.list(L_VISITS, e)
     if l.len == 0 { return 0 }
     let last = l[l.len - 1].to_u64()
@@ -83,14 +83,14 @@ pub fn leg_home(s: bloodfold.Sol<Fleet>, e: i64) -> i64 {
 }
 
 /// A vehicle's total demand (an owner shadow).
-fn vehicle_load(s: bloodfold.Sol<Fleet>, e: i64) -> i64 {
+fn vehicle_load(s: plasma.Sol<Fleet>, e: i64) -> i64 {
     let t: i64 = 0
     for v in s.list(L_VISITS, e) { t += s.facts.demand[v.to_u64()] }
     t
 }
 
-pub fn model(f: Fleet) -> bloodfold.Model<Fleet> {
-    let m = bloodfold.Model.new<Fleet>()
+pub fn model(f: Fleet) -> plasma.Model<Fleet> {
+    let m = plasma.Model.new<Fleet>()
     let _ = m.entity("Vehicle", f.capacity.len())
     let _ = m.entity("Visit", f.x.len())
     let _ = m.list_var("visits", VEHICLE, VISIT)
@@ -99,22 +99,22 @@ pub fn model(f: Fleet) -> bloodfold.Model<Fleet> {
     m
 }
 
-fn owner(s: bloodfold.Sol<Fleet>, t: bloodfold.Tuple) -> i64 { s.owner(L_VISITS, t.a()) }
-fn demand(s: bloodfold.Sol<Fleet>, t: bloodfold.Tuple) -> i64 { s.facts.demand[t.a().to_u64()] }
-fn over_capacity(s: bloodfold.Sol<Fleet>, t: bloodfold.Tuple) -> bool { t.b() > s.facts.capacity[t.a().to_u64()] }
-fn excess(s: bloodfold.Sol<Fleet>, t: bloodfold.Tuple) -> i64 { t.b() - s.facts.capacity[t.a().to_u64()] }
-fn late(s: bloodfold.Sol<Fleet>, t: bloodfold.Tuple) -> bool { s.shadow(SH_ARRIVAL, t.a()) > s.facts.due[t.a().to_u64()] }
-fn lateness(s: bloodfold.Sol<Fleet>, t: bloodfold.Tuple) -> i64 { s.shadow(SH_ARRIVAL, t.a()) - s.facts.due[t.a().to_u64()] }
-fn leg_in_t(s: bloodfold.Sol<Fleet>, t: bloodfold.Tuple) -> i64 { leg_in(s, t.a()) }
-fn leg_home_t(s: bloodfold.Sol<Fleet>, t: bloodfold.Tuple) -> i64 { leg_home(s, t.a()) }
+fn owner(s: plasma.Sol<Fleet>, t: plasma.Tuple) -> i64 { s.owner(L_VISITS, t.a()) }
+fn demand(s: plasma.Sol<Fleet>, t: plasma.Tuple) -> i64 { s.facts.demand[t.a().to_u64()] }
+fn over_capacity(s: plasma.Sol<Fleet>, t: plasma.Tuple) -> bool { t.b() > s.facts.capacity[t.a().to_u64()] }
+fn excess(s: plasma.Sol<Fleet>, t: plasma.Tuple) -> i64 { t.b() - s.facts.capacity[t.a().to_u64()] }
+fn late(s: plasma.Sol<Fleet>, t: plasma.Tuple) -> bool { s.shadow(SH_ARRIVAL, t.a()) > s.facts.due[t.a().to_u64()] }
+fn lateness(s: plasma.Sol<Fleet>, t: plasma.Tuple) -> i64 { s.shadow(SH_ARRIVAL, t.a()) - s.facts.due[t.a().to_u64()] }
+fn leg_in_t(s: plasma.Sol<Fleet>, t: plasma.Tuple) -> i64 { leg_in(s, t.a()) }
+fn leg_home_t(s: plasma.Sol<Fleet>, t: plasma.Tuple) -> i64 { leg_home(s, t.a()) }
 
-pub fn constraints() -> bloodfold.Network<Fleet> {
-    let n = bloodfold.Network.new<Fleet>(.HardSoft)
-    let hard = bloodfold.Score.hard_soft(1, 0)
-    let soft = bloodfold.Score.hard_soft(0, 1)
+pub fn constraints() -> plasma.Network<Fleet> {
+    let n = plasma.Network.new<Fleet>(.HardSoft)
+    let hard = plasma.Score.hard_soft(1, 0)
+    let soft = plasma.Score.hard_soft(0, 1)
     let visits = n.for_each(VISIT)
 
-    let load = n.group_by(visits, [owner], [bloodfold.Collector.sum(demand)])
+    let load = n.group_by(visits, [owner], [plasma.Collector.sum(demand)])
     let over = n.filter(load, over_capacity)
     let _ = n.penalize_by(over, "Vehicle capacity", hard, excess)
 
@@ -128,7 +128,7 @@ pub fn constraints() -> bloodfold.Network<Fleet> {
 }
 
 /// The same score from scratch: walks every route.
-pub fn easy_score(s: bloodfold.Sol<Fleet>) -> bloodfold.Score {
+pub fn easy_score(s: plasma.Sol<Fleet>) -> plasma.Score {
     let hard: i64 = 0
     let soft: i64 = 0
     let f = s.facts
@@ -152,5 +152,5 @@ pub fn easy_score(s: bloodfold.Sol<Fleet>) -> bloodfold.Score {
         if route.len > 0 { soft -= dist(px, py, f.depot_x, f.depot_y) }
         if load > f.capacity[e] { hard -= load - f.capacity[e] }
     }
-    bloodfold.Score.hard_soft(hard, soft)
+    plasma.Score.hard_soft(hard, soft)
 }

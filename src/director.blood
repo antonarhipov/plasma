@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// A score calculator. The director tells it about every entity change: `before_entity` with the
 /// old values still in place, then `after_entity` with the new ones. `score` excludes `init`.

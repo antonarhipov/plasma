@@ -1,4 +1,4 @@
-# bloodfold
+# Plasma
 
 A constraint solver for planning problems (shift scheduling, school timetabling, vehicle
 routing) written in [Blood](https://blood-lang.org/). It reproduces the core of
@@ -21,8 +21,8 @@ const ROOM: u32 = 2
 const V_TS: u32 = 0
 const V_ROOM: u32 = 1
 
-fn model(s: School) -> bloodfold.Model<School> {
-    let m = bloodfold.Model.new<School>()
+fn model(s: School) -> plasma.Model<School> {
+    let m = plasma.Model.new<School>()
     let _ = m.entity("Lesson", s.teacher.len())
     let _ = m.fact("Timeslot", 50)
     let _ = m.fact("Room", s.rooms)
@@ -31,22 +31,22 @@ fn model(s: School) -> bloodfold.Model<School> {
     m
 }
 
-fn ts(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.val(V_TS, t.a()) }
-fn room(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.val(V_ROOM, t.a()) }
+fn ts(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.val(V_TS, t.a()) }
+fn room(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.val(V_ROOM, t.a()) }
 
-fn constraints() -> bloodfold.Network<School> {
-    let n = bloodfold.Network.new<School>(.HardSoft)
-    let rc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(room, room)])
-    let _ = n.penalize(rc, "Room conflict", bloodfold.Score.hard_soft(1, 0))
+fn constraints() -> plasma.Network<School> {
+    let n = plasma.Network.new<School>(.HardSoft)
+    let rc = n.for_each_unique_pair(LESSON, [plasma.Joiner.equal(ts, ts), plasma.Joiner.equal(room, room)])
+    let _ = n.penalize(rc, "Room conflict", plasma.Score.hard_soft(1, 0))
     n
 }
 
 test "solve" {
     let f = School { /* ... */ }
     let m = model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let cfg = bloodfold.SolverConfig<School> { term: bloodfold.Termination.spent_seconds(10) }
-    let r = bloodfold.solve(move m, move s, constraints(), cfg)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<School> { term: plasma.Termination.spent_seconds(10) }
+    let r = plasma.solve(move m, move s, constraints(), cfg)
     assert r.score.is_feasible()
 }
 ```
@@ -54,15 +54,15 @@ test "solve" {
 Full examples: [school timetabling](examples/school.blood) (the Timefold quickstart's
 constraints on generated data), [a realistic school week](examples/timetable.blood) (a
 curriculum for twelve classes, specialist rooms, double lessons, part-time staff, pinned
-tutor periods; `blood run --release bloodfold.examples.timetable.main -- 30 7A`),
+tutor periods; `blood run --release plasma.examples.timetable.main -- 30 7A`),
 [employee scheduling](examples/employees.blood), [vehicle routing](examples/vrp.blood).
 
 ## How it maps to Timefold
 
-| Timefold | bloodfold |
+| Timefold | Plasma |
 |---|---|
 | `@PlanningSolution` class | your facts type `S` plus `Sol<S>` (solver-owned variable values) |
-| `@PlanningEntity`, problem facts | `@derive(bloodfold.Domain)` field attributes, or `Model.entity`, `Model.fact` (objects are indices `0..count`) |
+| `@PlanningEntity`, problem facts | `@derive(plasma.Domain)` field attributes, or `Model.entity`, `Model.fact` (objects are indices `0..count`) |
 | `@PlanningVariable` (`allowsUnassigned`) | `Model.var`, `Model.nullable_var`, `Model.set_allowed` (entity value ranges) |
 | `@PlanningListVariable` | `Model.list_var`, `Model.allow_unassigned_values` |
 | `@ShadowVariable` | `Model.shadow` (same entity), `Model.list_shadow` (cascading, list order), `Model.owner_shadow` |
@@ -88,7 +88,7 @@ so parameters such as weights or thresholds come from the facts.
 
 ```
 blood test                                   # all tests (differential checks against easy scores)
-blood run --release bloodfold.bench.main -- 10   # school timetabling benchmark
+blood run --release plasma.bench.main -- 10   # school timetabling benchmark
 ```
 
 The project uses spec-driven skills and [beans](https://github.com/hmans/beans) for tracking;
@@ -96,7 +96,11 @@ see [CLAUDE.md](CLAUDE.md).
 
 ## Acknowledgements and prior art
 
-bloodfold follows the design of [Timefold Solver](https://github.com/TimefoldAI/timefold-solver)
+The name: plasma is the part of blood that carries everything else, and this library is the
+part of a planning app that carries the constraints. It started out as "bloodfold"; the
+current name drops the echo of Timefold's, while the credit below stays.
+
+Plasma follows the design of [Timefold Solver](https://github.com/TimefoldAI/timefold-solver)
 and its predecessor [OptaPlanner](https://www.optaplanner.org/) (both Apache-2.0); it is not
 affiliated with or endorsed by Timefold. No Timefold source, documentation or data was copied; the
 Enterprise Edition was not consulted. The algorithms come from the literature:

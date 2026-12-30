@@ -11,7 +11,7 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
   variables (`Sol.inverse`, value entities are notified).
 - **Scores**: Simple, HardSoft, HardMediumSoft, Bendable (up to 6 levels), HardSoftDecimal
   (fixed point); feasibility. The score also carries an init count for unassigned variables,
-  used internally. Timefold 2.x dropped it from its public scores, and bloodfold's text form
+  used internally. Timefold 2.x dropped it from its public scores, and Plasma's text form
   shows it only while a solution is incomplete.
 - **Score calculation**: easy (`EasyCalc`), incremental (implement `ScoreCalc<S>`), Constraint
   Streams.
@@ -35,7 +35,7 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
 - **Moves**: change, swap, pillar change, pillar swap, ruin and recreate (basic variables);
   list change, list swap, sublist change, sublist swap (both with reversal), 2-opt, k-opt
   (random: Timefold's k from 2 to the maximum, across lists, with cycle patching; under
-  non-random orders bloodfold also enumerates single-list k-opt, which Timefold doesn't
+  non-random orders Plasma also enumerates single-list k-opt, which Timefold doesn't
   offer), ruin and recreate (list); weighted union of selectors.
 - **Exhaustive search**: brute force, branch and bound, pruning by bound only under an
   only-down initializing score trend (Timefold's `initializingScoreTrend`).
@@ -62,9 +62,9 @@ Three problems with identical generated data on both sides (`docs/benchmarks.md`
 timetabling (basic variables, joins), vehicle routing (list variable, cascading shadow) and
 employee scheduling (nullable variable, group-by, consecutive runs, exists, load balance).
 Each solver scores the other's solutions identically, and Timefold scores ten random
-assignments that violate every constraint exactly as bloodfold does.
+assignments that violate every constraint exactly as Plasma does.
 
-**Same random numbers.** Bloodfold draws from a port of `java.util.SplittableRandom`
+**Same random numbers.** Plasma draws from a port of `java.util.SplittableRandom`
 (`src/jrandom.blood`, checked against JDK 25 output) split the way Timefold splits its seed:
 a move stream, a factory stream and an acceptor stream, re-split at the start and end of every
 step. Random selectors draw from the move stream in Timefold's order, and the forager's tie
@@ -176,10 +176,10 @@ Exhaustive search (bench `ex:BRUTE_FORCE`, `ex:BRANCH_AND_BOUND`, 4 employees, 1
 small roster has several optima. Like Timefold, branch and bound prunes on the partial score
 only when the model declares that scores only drop as variables get assigned
 (`Exhaustive.trend: .OnlyDown`, Timefold's `initializingScoreTrend`). Before this check
-bloodfold always pruned, which is unsound for employee scheduling: assigning a shift lifts the
+Plasma always pruned, which is unsound for employee scheduling: assigning a shift lifts the
 unassigned penalty.
 
-Score types (bench `bloodfold.bench.scores.main`, Java `bench.ScoreBench`): 200 pseudo-random
+Score types (bench `plasma.bench.scores.main`, Java `bench.ScoreBench`): 200 pseudo-random
 pairs each of simple, hard/soft, hard/medium/soft, bendable (2 hard, 3 soft) and hard/soft
 decimal (scale 2) scores. Text, add, subtract, multiply, negate, comparison and feasibility
 give the same output on all 1000 lines. One fix came out of it: an all-zero decimal score
@@ -221,10 +221,10 @@ number of steps as Timefold.
 
 Score explanation: Timefold 2.x CE refuses `SolutionManager.analyze()` ("A commercial feature
 'Score analysis' was requested"), so constraint analysis and indictments are now Enterprise
-features there, and bloodfold's `matches`, `indictments` and `summary` go beyond CE 2.x. What
+features there, and Plasma's `matches`, `indictments` and `summary` go beyond CE 2.x. What
 CE can still show is each constraint's total: the Java bench scores with a provider that keeps
 one constraint at a time (bench `explain` reads an assignment from stdin). On five random
-employee assignments, every constraint's total equals bloodfold's.
+employee assignments, every constraint's total equals Plasma's.
 
 ## Remaining differences
 
@@ -233,7 +233,7 @@ order, so step-limited runs repeat Timefold's search exactly. Anything limited b
 time can't repeat run to run on either side.
 
 **2. Enterprise-only in Timefold 2.x.** Score analysis and indictments refuse to run in CE
-2.9.0. Bloodfold offers them anyway. Only per-constraint totals can be compared, and those
+2.9.0. Plasma offers them anyway. Only per-constraint totals can be compared, and those
 match.
 
 **3. API shape forced by Blood, same behaviour.**
@@ -252,15 +252,15 @@ match.
 - Objects are indices, not Java objects; facts live in a user type `S`, variable values in
   `Sol<S>`. There is no `@PlanningId` lookup: indices are the identity.
 - Configuration is code (`SolverConfig<S>`), not XML/YAML.
-- The domain is declared on the facts type's fields with `@derive(bloodfold.Domain)` and
-  `@bloodfold.Domain(entity: .., fact: .., vars: ..)` attributes (the annotation equivalent,
+- The domain is declared on the facts type's fields with `@derive(plasma.Domain)` and
+  `@plasma.Domain(entity: .., fact: .., vars: ..)` attributes (the annotation equivalent,
   checked at compile time), or with builder calls (`Model.entity`, `Model.var`, ...) for
   anything the attributes don't cover: value ranges, shadows, list variables.
 - Constraint functions are top-level functions over `(Sol<S>, Tuple)`; Blood can't store
   capturing closures.
 - Tuple elements and collector results are `i64`. Load balance reports `n * sum((x - mean)^2)`
   (an integer), not the square root.
-- Timefold's Bavet updates tuples in place when a join key doesn't change; bloodfold retracts and
+- Timefold's Bavet updates tuples in place when a join key doesn't change; Plasma retracts and
   re-inserts the changed entity's tuples. It is still faster on the school timetabling benchmark.
 
 ## Adapted to Blood

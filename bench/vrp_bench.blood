@@ -1,4 +1,4 @@
-namespace bloodfold.bench.vrp
+namespace plasma.bench.vrp
 
 fn print_line(s: str) needs { std.sys.Stdio } {
     let line = s.clone()
@@ -31,14 +31,14 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let nc: u64 = 120
     if std.sys.Env.arg(4) is .Some(a) { nv = std.num.parse_u64(a) ?? 8 }
     if std.sys.Env.arg(5) is .Some(a) { nc = std.num.parse_u64(a) ?? 120 }
-    let f = bloodfold.examples.vrp.generate(nv, nc, seed)
+    let f = plasma.examples.vrp.generate(nv, nc, seed)
     let sum: i64 = 0
     for d in f.demand { sum += d }
     let due: i64 = 0
     for d in f.due { due += d }
     print_line("demand checksum $sum, due checksum $due")
-    let m = bloodfold.examples.vrp.model(f)
-    let s = bloodfold.Sol.new(m, move f)
+    let m = plasma.examples.vrp.model(f)
+    let s = plasma.Sol.new(m, move f)
     let ch_only = if std.sys.Env.arg(3) is .Some(a) { a == "ch" } else { false }
     let tabu = if std.sys.Env.arg(3) is .Some(a) { a == "tabu" } else { false }
     // `lsr`: Timefold's default late acceptance over random list change and list swap.
@@ -53,61 +53,61 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let kmax: u64 = if std.sys.Env.arg(3) is .Some(a) { if a == "kopt3" { 3 } else if a == "kopt5" { 5 } else { 0 } } else { 0 }
     let ls_steps: u64 = 0
     if std.sys.Env.arg(6) is .Some(a) { ls_steps = std.num.parse_u64(a) ?? 0 }
-    let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
-        term: bloodfold.Termination.spent_seconds(secs),
-        phases: if ch_only { [.Construction(bloodfold.Construction {})] } else if tabu {
+    let cfg = plasma.SolverConfig<plasma.examples.vrp.Fleet> {
+        term: plasma.Termination.spent_seconds(secs),
+        phases: if ch_only { [.Construction(plasma.Construction {})] } else if tabu {
             // The same search as the Java side: value tabu 7, 1000 accepted moves per step,
             // list change and list swap in original order.
             [
-                .Construction(bloodfold.Construction {}),
-                .LocalSearch(bloodfold.LocalSearch {
+                .Construction(plasma.Construction {}),
+                .LocalSearch(plasma.LocalSearch {
                     acceptor: .Tabu { entity: 0, value: 7, mv: 0, undo_mv: 0, aspiration: true },
                     accepted_count_limit: 1000,
                     order: .Original,
-                    selectors: [bloodfold.Selector { kind: .ListChange }, bloodfold.Selector { kind: .ListSwap }],
-                    term: bloodfold.Termination { steps: ls_steps },
+                    selectors: [plasma.Selector { kind: .ListChange }, plasma.Selector { kind: .ListSwap }],
+                    term: plasma.Termination { steps: ls_steps },
                 }),
             ]
         } else if kmax > 0 {
             [
-                .Construction(bloodfold.Construction { kind: .FirstFit }),
-                .LocalSearch(bloodfold.LocalSearch {
-                    selectors: [bloodfold.Selector.list_change(), bloodfold.Selector.k_opt(kmax)],
-                    term: bloodfold.Termination { steps: ls_steps },
+                .Construction(plasma.Construction { kind: .FirstFit }),
+                .LocalSearch(plasma.LocalSearch {
+                    selectors: [plasma.Selector.list_change(), plasma.Selector.k_opt(kmax)],
+                    term: plasma.Termination { steps: ls_steps },
                 }),
             ]
         } else if sub {
             [
-                .Construction(bloodfold.Construction { kind: .FirstFit }),
-                .LocalSearch(bloodfold.LocalSearch {
-                    selectors: [bloodfold.Selector.sublist_change(), bloodfold.Selector.sublist_swap()],
-                    term: bloodfold.Termination { steps: ls_steps },
+                .Construction(plasma.Construction { kind: .FirstFit }),
+                .LocalSearch(plasma.LocalSearch {
+                    selectors: [plasma.Selector.sublist_change(), plasma.Selector.sublist_swap()],
+                    term: plasma.Termination { steps: ls_steps },
                 }),
             ]
         } else if dls {
             [
-                .Construction(bloodfold.Construction {}),
-                .LocalSearch(bloodfold.LocalSearch { term: bloodfold.Termination { steps: ls_steps } }),
+                .Construction(plasma.Construction {}),
+                .LocalSearch(plasma.LocalSearch { term: plasma.Termination { steps: ls_steps } }),
             ]
         } else if rr {
             [
-                .Construction(bloodfold.Construction { kind: .FirstFit }),
-                .LocalSearch(bloodfold.LocalSearch {
-                    selectors: [bloodfold.Selector.ruin_recreate()],
-                    term: bloodfold.Termination { steps: ls_steps },
+                .Construction(plasma.Construction { kind: .FirstFit }),
+                .LocalSearch(plasma.LocalSearch {
+                    selectors: [plasma.Selector.ruin_recreate()],
+                    term: plasma.Termination { steps: ls_steps },
                 }),
             ]
         } else if lsr {
             [
-                .Construction(bloodfold.Construction { kind: .FirstFit }),
-                .LocalSearch(bloodfold.LocalSearch {
-                    selectors: [bloodfold.Selector { kind: .ListChange }, bloodfold.Selector { kind: .ListSwap }],
-                    term: bloodfold.Termination { steps: ls_steps },
+                .Construction(plasma.Construction { kind: .FirstFit }),
+                .LocalSearch(plasma.LocalSearch {
+                    selectors: [plasma.Selector { kind: .ListChange }, plasma.Selector { kind: .ListSwap }],
+                    term: plasma.Termination { steps: ls_steps },
                 }),
             ]
         } else { [] },
     }
-    let r = bloodfold.solve(move m, move s, bloodfold.examples.vrp.constraints(), cfg)
+    let r = plasma.solve(move m, move s, plasma.examples.vrp.constraints(), cfg)
     let ms = std.num.max(r.stats.spent_ms, 1)
     print_line("score ${r.score.to_text()}")
     print_line("spent ${r.stats.spent_ms} ms, steps ${r.stats.steps}, moves ${r.stats.moves}")
@@ -115,7 +115,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     if dump {
         for e in 0..nv {
             let line = "R $e"
-            for v in r.sol.list(bloodfold.examples.vrp.L_VISITS, e.to_i64()) { line.push(" $v") }
+            for v in r.sol.list(plasma.examples.vrp.L_VISITS, e.to_i64()) { line.push(" $v") }
             print_line(line)
         }
     }
@@ -124,11 +124,11 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     }
 }
 
-/// Scores routes read from stdin (`R vehicle visit...` lines) with bloodfold's network.
+/// Scores routes read from stdin (`R vehicle visit...` lines) with plasma's network.
 fn score_stdin() needs { std.sys.Stdio } {
-    let f = bloodfold.examples.vrp.generate(8, 120, 1)
-    let m = bloodfold.examples.vrp.model(f)
-    let s = bloodfold.Sol.new(m, move f)
+    let f = plasma.examples.vrp.generate(8, 120, 1)
+    let m = plasma.examples.vrp.model(f)
+    let s = plasma.Sol.new(m, move f)
     let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX) ?? std.bytes.Bytes.new()
     let text = bytes.to_str() ?? ""
     for line in text.split("\n") {
@@ -137,19 +137,19 @@ fn score_stdin() needs { std.sys.Stdio } {
         let e = std.num.parse_i64(p[1]) ?? 0
         let vs: Vec<i64> = []
         for i in 2..p.len() { vs.push(std.num.parse_i64(p[i]) ?? 0) }
-        s.set_list(bloodfold.examples.vrp.L_VISITS, e, vs)
+        s.set_list(plasma.examples.vrp.L_VISITS, e, vs)
     }
-    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.vrp.constraints())
-    print_line("bloodfold score ${d.score().to_text()}")
-    print_line("easy score ${bloodfold.examples.vrp.easy_score(d.sol).to_text()}")
+    let d = plasma.Director.new(move m, move s, plasma.examples.vrp.constraints())
+    print_line("plasma score ${d.score().to_text()}")
+    print_line("easy score ${plasma.examples.vrp.easy_score(d.sol).to_text()}")
 }
 
 /// Random routes for the seed-1 data, all on 3 of the 8 vehicles (so capacity and time windows
-/// are violated), with bloodfold's score, for cross-checking every constraint.
+/// are violated), with plasma's score, for cross-checking every constraint.
 fn random_routes(seed: u64) needs { std.sys.Stdio } {
-    let f = bloodfold.examples.vrp.generate(8, 120, 1)
-    let m = bloodfold.examples.vrp.model(f)
-    let s = bloodfold.Sol.new(m, move f)
+    let f = plasma.examples.vrp.generate(8, 120, 1)
+    let m = plasma.examples.vrp.model(f)
+    let s = plasma.Sol.new(m, move f)
     let r = std.rand.seeded(seed)
     let order: Vec<i64> = []
     for v in 0..120 { order.push(v.to_i64()) }
@@ -157,12 +157,12 @@ fn random_routes(seed: u64) needs { std.sys.Stdio } {
     let lists: Vec<Vec<i64>> = [[], [], []]
     for v in order { lists[r.below(3)].push(v) }
     for e in 0..3 {
-        s.set_list(bloodfold.examples.vrp.L_VISITS, e.to_i64(), lists[e].clone())
+        s.set_list(plasma.examples.vrp.L_VISITS, e.to_i64(), lists[e].clone())
         let line = "R $e"
         for v in lists[e] { line.push(" $v") }
         print_line(line)
     }
-    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.vrp.constraints())
-    print_line("bloodfold score ${d.score().to_text()}")
+    let d = plasma.Director.new(move m, move s, plasma.examples.vrp.constraints())
+    print_line("plasma score ${d.score().to_text()}")
     for c in d.calc.cons { print_line("  ${c.name}: ${c.total.to_text()}") }
 }

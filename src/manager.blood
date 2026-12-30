@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// A solving job for `SolverManager`: plain data (ids, seeds, file names) that crosses to a
 /// worker task, where `build` makes the problem. Solver state never crosses tasks.

@@ -1,19 +1,19 @@
-namespace bloodfold.selection_tests
+namespace plasma.selection_tests
 
 @derive(Copy)
 pub struct Queens { n: u64 }
 
-fn qmodel(n: u64) -> bloodfold.Model<Queens> {
-    let m = bloodfold.Model.new<Queens>()
+fn qmodel(n: u64) -> plasma.Model<Queens> {
+    let m = plasma.Model.new<Queens>()
     let _ = m.entity("Queen", n)
     let _ = m.fact("Row", n)
     let _ = m.var("row", 0, 1)
     m
 }
 
-fn qcalc() -> bloodfold.EasyCalc<Queens> { bloodfold.EasyCalc.new(qconflicts) }
+fn qcalc() -> plasma.EasyCalc<Queens> { plasma.EasyCalc.new(qconflicts) }
 
-fn qconflicts(s: bloodfold.Sol<Queens>) -> bloodfold.Score {
+fn qconflicts(s: plasma.Sol<Queens>) -> plasma.Score {
     let n = s.facts.n.to_i64()
     let bad: i64 = 0
     for a in 0..n {
@@ -25,41 +25,41 @@ fn qconflicts(s: bloodfold.Sol<Queens>) -> bloodfold.Score {
             if ra == rb || ra - rb == a - b || ra - rb == b - a { bad += 1 }
         }
     }
-    bloodfold.Score.simple(0 - bad)
+    plasma.Score.simple(0 - bad)
 }
 
-fn ordered_solve(order: bloodfold.SelectionOrder, n: u64) -> bloodfold.Score {
+fn ordered_solve(order: plasma.SelectionOrder, n: u64) -> plasma.Score {
     let m = qmodel(n)
-    let s = bloodfold.Sol.new(m, Queens { n })
-    let cfg = bloodfold.SolverConfig<Queens> {
+    let s = plasma.Sol.new(m, Queens { n })
+    let cfg = plasma.SolverConfig<Queens> {
         phases: [
-            .Construction(bloodfold.Construction {}),
+            .Construction(plasma.Construction {}),
             // Classic tabu: evaluate the whole neighbourhood each step.
-            .LocalSearch(bloodfold.LocalSearch { acceptor: bloodfold.Acceptor.tabu(3), accepted_count_limit: 1000000, order }),
+            .LocalSearch(plasma.LocalSearch { acceptor: plasma.Acceptor.tabu(3), accepted_count_limit: 1000000, order }),
         ],
-        term: bloodfold.Termination { best_score: .Some(bloodfold.Score.simple(0)), steps: 300 },
+        term: plasma.Termination { best_score: .Some(plasma.Score.simple(0)), steps: 300 },
         env: .StepAssert,
     }
-    let r = bloodfold.solve(move m, move s, qcalc(), cfg)
+    let r = plasma.solve(move m, move s, qcalc(), cfg)
     assert r.stats.corruptions == 0
     r.score
 }
 
 test "original, shuffled and sorted orders solve queens with tabu search" {
-    assert ordered_solve(.Original, 10) == bloodfold.Score.simple(0)
-    assert ordered_solve(.Shuffled, 10) == bloodfold.Score.simple(0)
-    assert ordered_solve(.Sorted, 10) == bloodfold.Score.simple(0)
+    assert ordered_solve(.Original, 10) == plasma.Score.simple(0)
+    assert ordered_solve(.Shuffled, 10) == plasma.Score.simple(0)
+    assert ordered_solve(.Sorted, 10) == plasma.Score.simple(0)
 }
 
 /// Checks that a shuffled walk visits every doable move of the original order exactly once
 /// (Timefold shuffles the doable moves only).
-fn check_walk(d: bloodfold.Director<Queens, bloodfold.EasyCalc<Queens>>, mv: bloodfold.Movable, sels: Vec<bloodfold.Selector>, mut r: bloodfold.JRandom) {
-    let orig = bloodfold.Neighbourhood.build(d, mv, sels.clone(), .Original, mut r)
+fn check_walk(d: plasma.Director<Queens, plasma.EasyCalc<Queens>>, mv: plasma.Movable, sels: Vec<plasma.Selector>, mut r: plasma.JRandom) {
+    let orig = plasma.Neighbourhood.build(d, mv, sels.clone(), .Original, mut r)
     let doable: u64 = 0
     for i in 0..orig.total {
         if orig.at(d, mv, i, mut r) is .Some(_) { doable += 1 }
     }
-    let nb = bloodfold.Neighbourhood.build(d, mv, sels, .Shuffled, mut r)
+    let nb = plasma.Neighbourhood.build(d, mv, sels, .Shuffled, mut r)
     assert nb.total == doable
     let seen = Vec.filled<bool>(orig.total, false)
     for k in 0..nb.total {
@@ -72,35 +72,35 @@ fn check_walk(d: bloodfold.Director<Queens, bloodfold.EasyCalc<Queens>>, mv: blo
 
 test "a shuffled walk visits every doable move exactly once" (seed: u64) {
     let m = qmodel(7 + seed)
-    let s = bloodfold.Sol.new(m, Queens { n: 7 + seed })
-    let d = bloodfold.Director.new(move m, move s, qcalc())
-    let mv = bloodfold.Movable.of(d)
-    let r = bloodfold.JRandom.new((seed).to_i64())
-    check_walk(d, mv, [bloodfold.Selector.change(), bloodfold.Selector.swap()], mut r)
+    let s = plasma.Sol.new(m, Queens { n: 7 + seed })
+    let d = plasma.Director.new(move m, move s, qcalc())
+    let mv = plasma.Movable.of(d)
+    let r = plasma.JRandom.new((seed).to_i64())
+    check_walk(d, mv, [plasma.Selector.change(), plasma.Selector.swap()], mut r)
 }
 
-fn difficulty(s: bloodfold.Sol<Queens>, e: i64) -> i64 { e % 3 }
+fn difficulty(s: plasma.Sol<Queens>, e: i64) -> i64 { e % 3 }
 
 test "sorted order puts the most difficult entities first" {
     let m = qmodel(9)
     m.set_difficulty(0, difficulty)
-    let s = bloodfold.Sol.new(m, Queens { n: 9 })
-    let d = bloodfold.Director.new(move m, move s, qcalc())
-    let mv = bloodfold.Movable.ordered(d, .Sorted)
+    let s = plasma.Sol.new(m, Queens { n: 9 })
+    let d = plasma.Director.new(move m, move s, qcalc())
+    let mv = plasma.Movable.ordered(d, .Sorted)
     assert mv.ents[0] == [2, 5, 8, 1, 4, 7, 0, 3, 6]
 }
 
-fn only_four(s: bloodfold.Sol<Queens>, e: i64) -> i64 { if e == 4 { 1 } else { 0 } }
+fn only_four(s: plasma.Sol<Queens>, e: i64) -> i64 { if e == 4 { 1 } else { 0 } }
 
 test "probabilistic selection follows the selection weights" {
     let m = qmodel(8)
     m.set_selection_weight(0, only_four)
-    let s = bloodfold.Sol.new(m, Queens { n: 8 })
+    let s = plasma.Sol.new(m, Queens { n: 8 })
     for e in 0..8 { s.assign(0, e.to_i64(), 0) }
-    let d = bloodfold.Director.new(move m, move s, qcalc())
-    let mv = bloodfold.Movable.of(d)
-    let r = bloodfold.JRandom.new(1)
-    let sel = bloodfold.Selector { kind: .Change, probabilistic: true }
+    let d = plasma.Director.new(move m, move s, qcalc())
+    let mv = plasma.Movable.of(d)
+    let r = plasma.JRandom.new(1)
+    let sel = plasma.Selector { kind: .Change, probabilistic: true }
     let picked: u64 = 0
     for _ in 0..50 {
         let .Some(x) = sel.random_move(d, mv, mut r) else { continue }
@@ -112,24 +112,24 @@ test "probabilistic selection follows the selection weights" {
 
 test "a large shuffled walk visits every doable move exactly once" {
     let m = qmodel(200)
-    let s = bloodfold.Sol.new(m, Queens { n: 200 })
-    let d = bloodfold.Director.new(move m, move s, qcalc())
-    let mv = bloodfold.Movable.of(d)
-    let r = bloodfold.JRandom.new(3)
-    check_walk(d, mv, [bloodfold.Selector.change(), bloodfold.Selector.swap()], mut r)
+    let s = plasma.Sol.new(m, Queens { n: 200 })
+    let d = plasma.Director.new(move m, move s, qcalc())
+    let mv = plasma.Movable.of(d)
+    let r = plasma.JRandom.new(3)
+    check_walk(d, mv, [plasma.Selector.change(), plasma.Selector.swap()], mut r)
 }
 
 test "a shuffled walk is uniform over first positions" {
     // Over many walks of a 4-queens change neighbourhood (16 moves), every move comes first
     // about equally often.
     let m = qmodel(4)
-    let s = bloodfold.Sol.new(m, Queens { n: 4 })
-    let d = bloodfold.Director.new(move m, move s, qcalc())
-    let mv = bloodfold.Movable.of(d)
-    let r = bloodfold.JRandom.new(11)
+    let s = plasma.Sol.new(m, Queens { n: 4 })
+    let d = plasma.Director.new(move m, move s, qcalc())
+    let mv = plasma.Movable.of(d)
+    let r = plasma.JRandom.new(11)
     let firsts = Vec.filled<u64>(16, 0)
     for _ in 0..16000 {
-        let nb = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector.change()], .Shuffled, mut r)
+        let nb = plasma.Neighbourhood.build(d, mv, [plasma.Selector.change()], .Shuffled, mut r)
         let i = nb.index(0, mut r)
         firsts[i] += 1
     }
@@ -142,15 +142,15 @@ test "a shuffled walk is uniform over first positions" {
 test "whole-pillar moves are enumerated in pillar order" {
     // Rows 0 0 1 1 1 2 on six queens: pillars {0,1} {2,3,4} {5}.
     let m = qmodel(6)
-    let s = bloodfold.Sol.new(m, Queens { n: 6 })
+    let s = plasma.Sol.new(m, Queens { n: 6 })
     let rows: Vec<i64> = [0, 0, 1, 1, 1, 2]
     for e in 0..6 { s.assign(0, e.to_i64(), rows[e]) }
-    let d = bloodfold.Director.new(move m, move s, qcalc())
-    let mv = bloodfold.Movable.of(d)
-    let r = bloodfold.JRandom.new(0)
-    let pc = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector { kind: .PillarChange, sub_pillars: false }], .Original, mut r)
+    let d = plasma.Director.new(move m, move s, qcalc())
+    let mv = plasma.Movable.of(d)
+    let r = plasma.JRandom.new(0)
+    let pc = plasma.Neighbourhood.build(d, mv, [plasma.Selector { kind: .PillarChange, sub_pillars: false }], .Original, mut r)
     // Three pillars times six rows, less each pillar's own row.
-    let moves: Vec<bloodfold.Move> = []
+    let moves: Vec<plasma.Move> = []
     for k in 0..pc.total {
         if pc.at(d, mv, k, mut r) is .Some(x) { moves.push(x) }
     }
@@ -159,7 +159,7 @@ test "whole-pillar moves are enumerated in pillar order" {
         assert ents == [0, 1]
         assert to == 1
     } else { assert false }
-    let ps = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector { kind: .PillarSwap, sub_pillars: false }], .Original, mut r)
+    let ps = plasma.Neighbourhood.build(d, mv, [plasma.Selector { kind: .PillarSwap, sub_pillars: false }], .Original, mut r)
     let swaps: u64 = 0
     for k in 0..ps.total {
         if ps.at(d, mv, k, mut r) is .Some(_) { swaps += 1 }

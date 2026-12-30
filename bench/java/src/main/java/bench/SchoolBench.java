@@ -20,7 +20,7 @@ import ai.timefold.solver.core.config.solver.termination.TerminationConfig;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Same generator (SplitMix64) and constraints as bloodfold's examples/school.blood. */
+/** Same generator (SplitMix64) and constraints as plasma's examples/school.blood. */
 public class SchoolBench {
 
     public record Timeslot(@PlanningId int id, int day, int start, int end) {}

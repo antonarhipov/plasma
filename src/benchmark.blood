@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// One solver run of a benchmark.
 pub struct BenchRun { config: str, problem: u64, score: Score, stats: Stats }

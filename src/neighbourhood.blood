@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// How a local search step walks its neighbourhood (Timefold's `selectionOrder`).
 @derive(Copy, std.Eq, std.Show)

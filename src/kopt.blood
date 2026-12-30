@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 // Random k-opt for k >= 3, as Timefold's KOptListMoveIterator draws and builds it: pick removed
 // edges one endpoint at a time, check the resulting tour is one cycle (patching extra cycles

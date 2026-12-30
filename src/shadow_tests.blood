@@ -1,4 +1,4 @@
-namespace bloodfold.shadow_tests
+namespace plasma.shadow_tests
 
 /// Task assignment: each task runs on a machine; a machine's load is an inverse shadow.
 pub struct Shop { duration: Vec<i64>, capacity: Vec<i64> }
@@ -8,7 +8,7 @@ const MACHINE: u32 = 1
 const V_MACHINE: u32 = 0
 const SH_LOAD: u32 = 0
 
-fn load(s: bloodfold.Sol<Shop>, m: i64) -> i64 {
+fn load(s: plasma.Sol<Shop>, m: i64) -> i64 {
     let t: i64 = 0
     for e in s.inverse(V_MACHINE, m) { t += s.facts.duration[e.to_u64()] }
     t
@@ -22,8 +22,8 @@ fn shop(seed: u64) -> Shop {
     f
 }
 
-fn shop_model(f: Shop) -> bloodfold.Model<Shop> {
-    let m = bloodfold.Model.new<Shop>()
+fn shop_model(f: Shop) -> plasma.Model<Shop> {
+    let m = plasma.Model.new<Shop>()
     let _ = m.entity("Task", f.duration.len())
     // Machines are entities without variables, so the calculator hears when their load changes.
     let _ = m.entity("Machine", f.capacity.len())
@@ -32,26 +32,26 @@ fn shop_model(f: Shop) -> bloodfold.Model<Shop> {
     m
 }
 
-fn over(s: bloodfold.Sol<Shop>, t: bloodfold.Tuple) -> bool { s.shadow(SH_LOAD, t.a()) > s.facts.capacity[t.a().to_u64()] }
-fn excess(s: bloodfold.Sol<Shop>, t: bloodfold.Tuple) -> i64 { s.shadow(SH_LOAD, t.a()) - s.facts.capacity[t.a().to_u64()] }
-fn used(s: bloodfold.Sol<Shop>, t: bloodfold.Tuple) -> bool { s.inverse(V_MACHINE, t.a()).len > 0 }
+fn over(s: plasma.Sol<Shop>, t: plasma.Tuple) -> bool { s.shadow(SH_LOAD, t.a()) > s.facts.capacity[t.a().to_u64()] }
+fn excess(s: plasma.Sol<Shop>, t: plasma.Tuple) -> i64 { s.shadow(SH_LOAD, t.a()) - s.facts.capacity[t.a().to_u64()] }
+fn used(s: plasma.Sol<Shop>, t: plasma.Tuple) -> bool { s.inverse(V_MACHINE, t.a()).len > 0 }
 
-fn shop_network() -> bloodfold.Network<Shop> {
-    let n = bloodfold.Network.new<Shop>(.HardSoft)
+fn shop_network() -> plasma.Network<Shop> {
+    let n = plasma.Network.new<Shop>(.HardSoft)
     let ms = n.for_each(MACHINE)
-    let _ = n.penalize_by(n.filter(ms, over), "Machine capacity", bloodfold.Score.hard_soft(1, 0), excess)
-    let _ = n.penalize(n.filter(ms, used), "Machines in use", bloodfold.Score.hard_soft(0, 1))
+    let _ = n.penalize_by(n.filter(ms, over), "Machine capacity", plasma.Score.hard_soft(1, 0), excess)
+    let _ = n.penalize(n.filter(ms, used), "Machines in use", plasma.Score.hard_soft(0, 1))
     n
 }
 
 /// From scratch, without the inverse relation.
-fn shop_easy(s: bloodfold.Sol<Shop>) -> bloodfold.Score {
+fn shop_easy(s: plasma.Sol<Shop>) -> plasma.Score {
     let f = s.facts
     let loads = Vec.filled<i64>(f.capacity.len(), 0)
     let any = Vec.filled<bool>(f.capacity.len(), false)
     for e in 0..f.duration.len() {
         let m = s.val(V_MACHINE, e.to_i64())
-        if m == bloodfold.UNASSIGNED { continue }
+        if m == plasma.UNASSIGNED { continue }
         loads[m.to_u64()] += f.duration[e]
         any[m.to_u64()] = true
     }
@@ -61,19 +61,19 @@ fn shop_easy(s: bloodfold.Sol<Shop>) -> bloodfold.Score {
         if loads[m] > f.capacity[m] { hard -= loads[m] - f.capacity[m] }
         if any[m] { soft -= 1 }
     }
-    bloodfold.Score.hard_soft(hard, soft)
+    plasma.Score.hard_soft(hard, soft)
 }
 
 test "inverse relation and its shadow follow every move" (seed: u64) {
     let f = shop(seed)
     let m = shop_model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let r = bloodfold.JRandom.new((seed + 100).to_i64())
+    let s = plasma.Sol.new(m, move f)
+    let r = plasma.JRandom.new((seed + 100).to_i64())
     for e in 0..20 { s.assign(V_MACHINE, e.to_i64(), r.below(4).to_i64()) }
-    let d = bloodfold.Director.new(move m, move s, shop_network())
+    let d = plasma.Director.new(move m, move s, shop_network())
     assert d.score().without_init() == shop_easy(d.sol)
-    let mv = bloodfold.Movable.of(d)
-    let sels: Vec<bloodfold.Selector> = [bloodfold.Selector.change(), bloodfold.Selector.swap(), bloodfold.Selector.pillar_change()]
+    let mv = plasma.Movable.of(d)
+    let sels: Vec<plasma.Selector> = [plasma.Selector.change(), plasma.Selector.swap(), plasma.Selector.pillar_change()]
     let done: u64 = 0
     for k in 0..300 {
         let .Some(x) = sels[k % 3].random_move(d, mv, mut r) else { continue }
@@ -99,9 +99,9 @@ test "inverse relation and its shadow follow every move" (seed: u64) {
 test "solving with an inverse shadow" {
     let f = shop(3)
     let m = shop_model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let cfg = bloodfold.SolverConfig<Shop> { term: bloodfold.Termination { steps: 2000 }, env: .StepAssert }
-    let r = bloodfold.solve(move m, move s, shop_network(), cfg)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<Shop> { term: plasma.Termination { steps: 2000 }, env: .StepAssert }
+    let r = plasma.solve(move m, move s, shop_network(), cfg)
     assert r.stats.corruptions == 0
     assert r.score.is_initialized()
     assert r.score.without_init() == shop_easy(r.sol)

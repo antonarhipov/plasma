@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 test "combinations and permutations by index are complete and distinct" {
     let n: u64 = 7

@@ -1,4 +1,4 @@
-# Bloodfold
+# Plasma
 
 A constraint solver written in [Blood](https://blood-lang.org/) that reproduces the core of
 [Timefold Solver](https://github.com/TimefoldAI/timefold-solver) (Community Edition). It targets planning
@@ -48,7 +48,7 @@ Use one feature directory per feature under `spec/`, and never mix artifacts acr
 ## Task tracking: beans
 
 Track all work with [beans](https://github.com/hmans/beans) (config in `.beans.yml`, issues in `.beans/`,
-prefix `bloodfold-`). Run `beans prime` for the full agent guide.
+prefix `plasma-`). Run `beans prime` for the full agent guide.
 
 - Before starting work, look for an existing bean (`beans list --json --ready`). If there is none, create one
   with `-t <type>` and set it to `in-progress`.

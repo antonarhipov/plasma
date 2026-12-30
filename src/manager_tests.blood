@@ -1,9 +1,9 @@
-namespace bloodfold.manager_tests
+namespace plasma.manager_tests
 
 @derive(Copy)
 pub struct Board { n: u64 }
 
-fn conflicts(s: bloodfold.Sol<Board>) -> bloodfold.Score {
+fn conflicts(s: plasma.Sol<Board>) -> plasma.Score {
     let n = s.facts.n.to_i64()
     let bad: i64 = 0
     for a in 0..n {
@@ -15,27 +15,27 @@ fn conflicts(s: bloodfold.Sol<Board>) -> bloodfold.Score {
             if ra == rb || ra - rb == a - b || ra - rb == b - a { bad += 1 }
         }
     }
-    bloodfold.Score.simple(0 - bad)
+    plasma.Score.simple(0 - bad)
 }
 
 /// A queens job: `n` queens, solved until a score of 0 or, with `endless`, until stopped.
 @derive(Copy)
 pub struct QueensJob { id: u64, n: u64, endless: bool }
 
-impl bloodfold.SolverJob<Board, bloodfold.EasyCalc<Board>> for QueensJob {
+impl plasma.SolverJob<Board, plasma.EasyCalc<Board>> for QueensJob {
     fn id(j: Self) -> u64 { j.id }
-    fn build(j: Self) -> (bloodfold.Model<Board>, bloodfold.Sol<Board>, bloodfold.EasyCalc<Board>) {
-        let m = bloodfold.Model.new<Board>()
+    fn build(j: Self) -> (plasma.Model<Board>, plasma.Sol<Board>, plasma.EasyCalc<Board>) {
+        let m = plasma.Model.new<Board>()
         let _ = m.entity("Queen", j.n)
         let _ = m.fact("Row", j.n)
         let _ = m.var("row", 0, 1)
-        let s = bloodfold.Sol.new(m, Board { n: j.n })
-        (m, s, bloodfold.EasyCalc.new(conflicts))
+        let s = plasma.Sol.new(m, Board { n: j.n })
+        (m, s, plasma.EasyCalc.new(conflicts))
     }
-    fn config(j: Self) -> bloodfold.SolverConfig<Board> {
+    fn config(j: Self) -> plasma.SolverConfig<Board> {
         let goal = if j.endless { 1 } else { 0 }
-        bloodfold.SolverConfig<Board> {
-            term: bloodfold.Termination { best_score: .Some(bloodfold.Score.simple(goal)), spent_ms: 60000 },
+        plasma.SolverConfig<Board> {
+            term: plasma.Termination { best_score: .Some(plasma.Score.simple(goal)), spent_ms: 60000 },
             seed: j.id,
         }
     }
@@ -43,7 +43,7 @@ impl bloodfold.SolverJob<Board, bloodfold.EasyCalc<Board>> for QueensJob {
 
 test "solver manager solves jobs in parallel" {
     provide { std.tasks.PoolTasks } {
-        let mgr = bloodfold.SolverManager.new([1, 2, 3])
+        let mgr = plasma.SolverManager.new([1, 2, 3])
         let jobs: Vec<QueensJob> = [
             QueensJob { id: 1, n: 8, endless: false },
             QueensJob { id: 2, n: 10, endless: false },
@@ -53,22 +53,22 @@ test "solver manager solves jobs in parallel" {
         assert out.len() == 3
         for i in 0..3 {
             assert out[i].id == i + 1
-            assert out[i].score == bloodfold.Score.simple(0)
+            assert out[i].score == plasma.Score.simple(0)
             assert mgr.status(out[i].id) == .Done
         }
         assert mgr.status(9) == .NotSolving
         // Load a result back into a solution and rescore it from scratch.
-        let (m, sol, calc) = bloodfold.SolverJob.build(jobs[1])
+        let (m, sol, calc) = plasma.SolverJob.build(jobs[1])
         sol.load(out[1])
-        let d = bloodfold.Director.new(move m, move sol, move calc)
+        let d = plasma.Director.new(move m, move sol, move calc)
         assert d.score() == out[1].score
-        bloodfold.SolverManager.close(move mgr)
+        plasma.SolverManager.close(move mgr)
     }
 }
 
 test "solver manager stops one job, then all" {
     provide { std.tasks.PoolTasks } {
-        let mgr = bloodfold.SolverManager.new([10, 20])
+        let mgr = plasma.SolverManager.new([10, 20])
         let jobs: Vec<QueensJob> = [
             QueensJob { id: 10, n: 30, endless: true },
             QueensJob { id: 20, n: 30, endless: true },
@@ -91,6 +91,6 @@ test "solver manager stops one job, then all" {
         assert out[0].score == out[0].stats.best
         assert out[0].stats.changes == 0
         assert out[1].stats.changes == 1
-        bloodfold.SolverManager.close(move mgr)
+        plasma.SolverManager.close(move mgr)
     }
 }

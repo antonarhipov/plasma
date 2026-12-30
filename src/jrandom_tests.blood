@@ -1,8 +1,8 @@
-namespace bloodfold.jrandom_tests
+namespace plasma.jrandom_tests
 
 // Expected values printed by java.util.SplittableRandom on JDK 25.
 fn draws(seed: i64) -> str {
-    let b = bloodfold.JRandom.new(seed)
+    let b = plasma.JRandom.new(seed)
     let f = b.split()
     let c = b.split()
     let out = "${b.next_long()} ${f.next_long()} ${c.next_long()} |"

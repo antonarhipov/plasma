@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// Local search acceptors (Timefold's `<acceptor>`).
 @derive(Copy)

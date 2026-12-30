@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 // Java's SplittableRandom (SplitMix64) and the JDK 17+ bounded draws, bit for bit, plus
 // Timefold's split of one seed into move, factory and acceptor streams. Seeded runs then draw

@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// One constraint match: the tuple that matched and what it did to the score.
 @derive(Copy)

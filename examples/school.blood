@@ -1,16 +1,16 @@
 /// School timetabling: assign each lesson a timeslot and a room (the constraints follow the
 /// Timefold school-timetabling quickstart; the data is generated).
-namespace bloodfold.examples.school
+namespace plasma.examples.school
 
 /// The planning domain is declared on the fields (classes in field order: Lesson, Timeslot,
 /// Room), like Timefold's `@PlanningEntity` / `@PlanningVariable` annotations.
-@derive(bloodfold.Domain)
+@derive(plasma.Domain)
 pub struct School {
-    @bloodfold.Domain(entity: "Lesson", vars: "timeslot:Timeslot room:Room") subject: Vec<i64>,
-    @bloodfold.Domain(fact: "Timeslot") ts_day: Vec<i64>,
+    @plasma.Domain(entity: "Lesson", vars: "timeslot:Timeslot room:Room") subject: Vec<i64>,
+    @plasma.Domain(fact: "Timeslot") ts_day: Vec<i64>,
     ts_start: Vec<i64>,
     ts_end: Vec<i64>,
-    @bloodfold.Domain(fact: "Room") rooms: u64,
+    @plasma.Domain(fact: "Room") rooms: u64,
     teacher: Vec<i64>,
     group: Vec<i64>,
 }
@@ -42,55 +42,55 @@ pub fn generate(days: u64, slots: u64, rooms: u64, lessons: u64, teachers: u64, 
     s
 }
 
-pub fn model(s: School) -> bloodfold.Model<School> { s.domain() }
+pub fn model(s: School) -> plasma.Model<School> { s.domain() }
 
 // Accessors on tuples (`a` is the left lesson, `b` the right one).
-pub fn ts(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.val(V_TS, t.a()) }
-pub fn room(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.val(V_ROOM, t.a()) }
-pub fn teacher(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.facts.teacher[t.a().to_u64()] }
-pub fn group(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.facts.group[t.a().to_u64()] }
-pub fn subject(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.facts.subject[t.a().to_u64()] }
-pub fn day(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.facts.ts_day[ts(s, t).to_u64()] }
+pub fn ts(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.val(V_TS, t.a()) }
+pub fn room(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.val(V_ROOM, t.a()) }
+pub fn teacher(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.facts.teacher[t.a().to_u64()] }
+pub fn group(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.facts.group[t.a().to_u64()] }
+pub fn subject(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.facts.subject[t.a().to_u64()] }
+pub fn day(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.facts.ts_day[ts(s, t).to_u64()] }
 
-fn different_rooms(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> bool {
+fn different_rooms(s: plasma.Sol<School>, t: plasma.Tuple) -> bool {
     s.val(V_ROOM, t.a()) != s.val(V_ROOM, t.b())
 }
 
 /// The second lesson starts within 30 minutes after the first one ends.
-fn back_to_back(s: bloodfold.Sol<School>, a: i64, b: i64) -> bool {
+fn back_to_back(s: plasma.Sol<School>, a: i64, b: i64) -> bool {
     let gap = s.facts.ts_start[s.val(V_TS, b).to_u64()] - s.facts.ts_end[s.val(V_TS, a).to_u64()]
     gap >= 0 && gap <= 30
 }
 
-fn consecutive(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> bool { back_to_back(s, t.a(), t.b()) }
+fn consecutive(s: plasma.Sol<School>, t: plasma.Tuple) -> bool { back_to_back(s, t.a(), t.b()) }
 
-pub fn constraints() -> bloodfold.Network<School> {
-    let n = bloodfold.Network.new<School>(.HardSoft)
-    let hard = bloodfold.Score.hard_soft(1, 0)
-    let soft = bloodfold.Score.hard_soft(0, 1)
+pub fn constraints() -> plasma.Network<School> {
+    let n = plasma.Network.new<School>(.HardSoft)
+    let hard = plasma.Score.hard_soft(1, 0)
+    let soft = plasma.Score.hard_soft(0, 1)
 
-    let rc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(room, room)])
+    let rc = n.for_each_unique_pair(LESSON, [plasma.Joiner.equal(ts, ts), plasma.Joiner.equal(room, room)])
     let _ = n.penalize(rc, "Room conflict", hard)
 
-    let tc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(teacher, teacher)])
+    let tc = n.for_each_unique_pair(LESSON, [plasma.Joiner.equal(ts, ts), plasma.Joiner.equal(teacher, teacher)])
     let _ = n.penalize(tc, "Teacher conflict", hard)
 
-    let gc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(group, group)])
+    let gc = n.for_each_unique_pair(LESSON, [plasma.Joiner.equal(ts, ts), plasma.Joiner.equal(group, group)])
     let _ = n.penalize(gc, "Student group conflict", hard)
 
-    let same_teacher = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(teacher, teacher)])
+    let same_teacher = n.for_each_unique_pair(LESSON, [plasma.Joiner.equal(teacher, teacher)])
     let unstable = n.filter(same_teacher, different_rooms)
     let _ = n.penalize(unstable, "Teacher room stability", soft)
 
     let lessons = n.for_each(LESSON)
-    let te = n.join(lessons, lessons, [bloodfold.Joiner.equal(teacher, teacher), bloodfold.Joiner.equal(day, day)])
+    let te = n.join(lessons, lessons, [plasma.Joiner.equal(teacher, teacher), plasma.Joiner.equal(day, day)])
     let te2 = n.filter(te, consecutive)
     let _ = n.reward(te2, "Teacher time efficiency", soft)
 
     let sv = n.join(lessons, lessons, [
-        bloodfold.Joiner.equal(subject, subject),
-        bloodfold.Joiner.equal(group, group),
-        bloodfold.Joiner.equal(day, day),
+        plasma.Joiner.equal(subject, subject),
+        plasma.Joiner.equal(group, group),
+        plasma.Joiner.equal(day, day),
     ])
     let sv2 = n.filter(sv, consecutive)
     let _ = n.penalize(sv2, "Student group subject variety", soft)
@@ -98,7 +98,7 @@ pub fn constraints() -> bloodfold.Network<School> {
 }
 
 /// The same constraints, computed from scratch (for differential testing).
-pub fn easy_score(s: bloodfold.Sol<School>) -> bloodfold.Score {
+pub fn easy_score(s: plasma.Sol<School>) -> plasma.Score {
     let hard: i64 = 0
     let soft: i64 = 0
     let n = s.facts.subject.len().to_i64()
@@ -122,5 +122,5 @@ pub fn easy_score(s: bloodfold.Sol<School>) -> bloodfold.Score {
             if same_sg && same_day && back_to_back(s, a, b) { soft -= 1 }
         }
     }
-    bloodfold.Score.hard_soft(hard, soft)
+    plasma.Score.hard_soft(hard, soft)
 }

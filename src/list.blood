@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// Moves on list variables. Each one is realized as new contents for the lists it touches
 /// (`Set`), which is also its undo.

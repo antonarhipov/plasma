@@ -1,83 +1,83 @@
-namespace bloodfold.examples.school_tests
+namespace plasma.examples.school_tests
 
 
-fn small() -> bloodfold.examples.school.School {
-    bloodfold.examples.school.generate(5, 4, 3, 40, 6, 4, 11)
+fn small() -> plasma.examples.school.School {
+    plasma.examples.school.generate(5, 4, 3, 40, 6, 4, 11)
 }
 
 test "network matches easy score on random assignments" (seed: u64) {
     let f = small()
-    let m = bloodfold.examples.school.model(f)
-    let s = bloodfold.Sol.new(m, move f)
+    let m = plasma.examples.school.model(f)
+    let s = plasma.Sol.new(m, move f)
     let r = std.rand.seeded(seed)
-    let n = s.count(bloodfold.examples.school.LESSON)
+    let n = s.count(plasma.examples.school.LESSON)
     for e in 0..n {
         // Leave some lessons unassigned to exercise for_each filtering.
         if r.below(10) == 0 { continue }
-        s.assign(bloodfold.examples.school.V_TS, e.to_i64(), r.below(20).to_i64())
-        s.assign(bloodfold.examples.school.V_ROOM, e.to_i64(), r.below(3).to_i64())
+        s.assign(plasma.examples.school.V_TS, e.to_i64(), r.below(20).to_i64())
+        s.assign(plasma.examples.school.V_ROOM, e.to_i64(), r.below(3).to_i64())
     }
-    let net = bloodfold.examples.school.constraints()
-    let d = bloodfold.Director.new(move m, move s, move net)
-    assert d.score().without_init() == bloodfold.examples.school.easy_score(d.sol)
+    let net = plasma.examples.school.constraints()
+    let d = plasma.Director.new(move m, move s, move net)
+    assert d.score().without_init() == plasma.examples.school.easy_score(d.sol)
     // Random changes and swaps, checked after each one.
     for _ in 0..300 {
         let e = r.below(n).to_i64()
         if r.below(3) == 0 {
             let b = r.below(n).to_i64()
-            let _ = d.do_move(bloodfold.Move.swap(bloodfold.examples.school.LESSON, e, b))
+            let _ = d.do_move(plasma.Move.swap(plasma.examples.school.LESSON, e, b))
         } else {
-            let v = if r.below(2) == 0 { bloodfold.examples.school.V_TS } else { bloodfold.examples.school.V_ROOM }
-            let range = if v == bloodfold.examples.school.V_TS { 20 } else { 3 }
-            let to = if r.below(15) == 0 { bloodfold.UNASSIGNED } else { r.below(range).to_i64() }
+            let v = if r.below(2) == 0 { plasma.examples.school.V_TS } else { plasma.examples.school.V_ROOM }
+            let range = if v == plasma.examples.school.V_TS { 20 } else { 3 }
+            let to = if r.below(15) == 0 { plasma.UNASSIGNED } else { r.below(range).to_i64() }
             d.set(v, e, to)
         }
-        assert d.score().without_init() == bloodfold.examples.school.easy_score(d.sol)
+        assert d.score().without_init() == plasma.examples.school.easy_score(d.sol)
     }
 }
 
 test "solves a small timetable without hard conflicts" {
     let f = small()
-    let m = bloodfold.examples.school.model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let cfg = bloodfold.SolverConfig<bloodfold.examples.school.School> {
-        term: bloodfold.Termination { steps: 3000 },
+    let m = plasma.examples.school.model(f)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<plasma.examples.school.School> {
+        term: plasma.Termination { steps: 3000 },
         env: .StepAssert,
     }
-    let r = bloodfold.solve(move m, move s, bloodfold.examples.school.constraints(), cfg)
+    let r = plasma.solve(move m, move s, plasma.examples.school.constraints(), cfg)
     assert r.stats.corruptions == 0
     assert r.score.is_feasible()
-    assert r.score.without_init() == bloodfold.examples.school.easy_score(r.sol)
+    assert r.score.without_init() == plasma.examples.school.easy_score(r.sol)
 }
 
 test "full assert on the streams network" {
-    let f = bloodfold.examples.school.generate(2, 3, 2, 10, 3, 2, 5)
-    let m = bloodfold.examples.school.model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let cfg = bloodfold.SolverConfig<bloodfold.examples.school.School> {
-        term: bloodfold.Termination { steps: 300 },
+    let f = plasma.examples.school.generate(2, 3, 2, 10, 3, 2, 5)
+    let m = plasma.examples.school.model(f)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<plasma.examples.school.School> {
+        term: plasma.Termination { steps: 300 },
         env: .FullAssert,
     }
-    let r = bloodfold.solve(move m, move s, bloodfold.examples.school.constraints(), cfg)
+    let r = plasma.solve(move m, move s, plasma.examples.school.constraints(), cfg)
     assert r.stats.corruptions == 0
 }
 
-fn tiny() -> bloodfold.Sol<bloodfold.examples.school.School> {
-    let f = bloodfold.examples.school.generate(1, 3, 2, 3, 3, 3, 1)
+fn tiny() -> plasma.Sol<plasma.examples.school.School> {
+    let f = plasma.examples.school.generate(1, 3, 2, 3, 3, 3, 1)
     // Lessons 0 and 1 share teacher 0; lesson 2 has teacher 1.
     f.teacher = [0, 0, 1]
     f.group = [0, 1, 2]
     f.subject = [0, 1, 2]
-    let m = bloodfold.examples.school.model(f)
-    bloodfold.Sol.new(m, move f)
+    let m = plasma.examples.school.model(f)
+    plasma.Sol.new(m, move f)
 }
 
 test "constraint verifier" {
-    let f0 = bloodfold.examples.school.generate(1, 3, 2, 3, 3, 3, 1)
-    let m = bloodfold.examples.school.model(f0)
+    let f0 = plasma.examples.school.generate(1, 3, 2, 3, 3, 3, 1)
+    let m = plasma.examples.school.model(f0)
     let s = tiny()
-    let ts = bloodfold.examples.school.V_TS
-    let room = bloodfold.examples.school.V_ROOM
+    let ts = plasma.examples.school.V_TS
+    let room = plasma.examples.school.V_ROOM
     // All three in timeslot 0: lessons 0 and 2 share room 0.
     s.assign(ts, 0, 0)
     s.assign(room, 0, 0)
@@ -85,28 +85,28 @@ test "constraint verifier" {
     s.assign(room, 1, 1)
     s.assign(ts, 2, 0)
     s.assign(room, 2, 0)
-    let build: fn() -> bloodfold.Network<bloodfold.examples.school.School> = bloodfold.examples.school.constraints
-    assert bloodfold.verify_constraint(m, build, "Room conflict", s).penalizes_by(1)
-    assert bloodfold.verify_constraint(m, build, "Teacher conflict", s).penalizes_by(1)
-    assert bloodfold.verify_constraint(m, build, "Student group conflict", s).penalizes_by(0)
-    assert bloodfold.verify_constraint(m, build, "Teacher room stability", s).penalizes_by(1)
+    let build: fn() -> plasma.Network<plasma.examples.school.School> = plasma.examples.school.constraints
+    assert plasma.verify_constraint(m, build, "Room conflict", s).penalizes_by(1)
+    assert plasma.verify_constraint(m, build, "Teacher conflict", s).penalizes_by(1)
+    assert plasma.verify_constraint(m, build, "Student group conflict", s).penalizes_by(0)
+    assert plasma.verify_constraint(m, build, "Teacher room stability", s).penalizes_by(1)
     // Lesson 1 right after lesson 0 (same teacher, same day): one reward.
     s.assign(ts, 1, 1)
-    assert bloodfold.verify_constraint(m, build, "Teacher time efficiency", s).rewards_with(1)
-    assert bloodfold.verify_constraint(m, build, "Teacher conflict", s).penalizes_by(0)
-    assert !bloodfold.verify_constraint(m, build, "No such constraint", s).found
+    assert plasma.verify_constraint(m, build, "Teacher time efficiency", s).rewards_with(1)
+    assert plasma.verify_constraint(m, build, "Teacher conflict", s).penalizes_by(0)
+    assert !plasma.verify_constraint(m, build, "No such constraint", s).found
 }
 
 test "explanation and indictments" {
-    let f0 = bloodfold.examples.school.generate(1, 3, 2, 3, 3, 3, 1)
-    let m = bloodfold.examples.school.model(f0)
+    let f0 = plasma.examples.school.generate(1, 3, 2, 3, 3, 3, 1)
+    let m = plasma.examples.school.model(f0)
     let s = tiny()
     for e in 0..3 {
-        s.assign(bloodfold.examples.school.V_TS, e.to_i64(), 0)
-        s.assign(bloodfold.examples.school.V_ROOM, e.to_i64(), 0)
+        s.assign(plasma.examples.school.V_TS, e.to_i64(), 0)
+        s.assign(plasma.examples.school.V_ROOM, e.to_i64(), 0)
     }
-    let n = bloodfold.examples.school.constraints()
-    let d = bloodfold.Director.new(move m, move s, move n)
+    let n = plasma.examples.school.constraints()
+    let d = plasma.Director.new(move m, move s, move n)
     let _ = d.score()
     let rc = d.calc.constraint_id("Room conflict") ?? 0
     assert d.calc.matches(rc).len() == 3
@@ -115,24 +115,24 @@ test "explanation and indictments" {
     assert text.contains("justified with [0, 1]")
     let ind = d.calc.indictments()
     // Lessons 0 and 1 share a teacher too, so they are the most indicted.
-    assert ind[0].class == bloodfold.examples.school.LESSON
+    assert ind[0].class == plasma.examples.school.LESSON
     assert ind[0].e == 0 || ind[0].e == 1
     assert ind[0].score.hard() == -3
 }
 
 test "basic ruin and recreate keeps the score exact" (seed: u64) {
     let f = small()
-    let m = bloodfold.examples.school.model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let n = s.count(bloodfold.examples.school.LESSON)
-    let r = bloodfold.JRandom.new(seed.to_i64())
+    let m = plasma.examples.school.model(f)
+    let s = plasma.Sol.new(m, move f)
+    let n = s.count(plasma.examples.school.LESSON)
+    let r = plasma.JRandom.new(seed.to_i64())
     for e in 0..n {
-        s.assign(bloodfold.examples.school.V_TS, e.to_i64(), r.below(20).to_i64())
-        s.assign(bloodfold.examples.school.V_ROOM, e.to_i64(), r.below(3).to_i64())
+        s.assign(plasma.examples.school.V_TS, e.to_i64(), r.below(20).to_i64())
+        s.assign(plasma.examples.school.V_ROOM, e.to_i64(), r.below(3).to_i64())
     }
-    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.school.constraints())
-    let mv = bloodfold.Movable.of(d)
-    let sel = bloodfold.Selector.basic_ruin_recreate()
+    let d = plasma.Director.new(move m, move s, plasma.examples.school.constraints())
+    let mv = plasma.Movable.of(d)
+    let sel = plasma.Selector.basic_ruin_recreate()
     let done: u64 = 0
     for _ in 0..30 {
         let .Some(x) = sel.random_move(d, mv, mut r) else { continue }
@@ -140,7 +140,7 @@ test "basic ruin and recreate keeps the score exact" (seed: u64) {
         let before = d.score()
         let undo = d.do_move(x)
         let after = d.score()
-        assert after.without_init() == bloodfold.examples.school.easy_score(d.sol)
+        assert after.without_init() == plasma.examples.school.easy_score(d.sol)
         assert after.is_initialized()
         let _ = d.do_move(undo)
         assert d.score() == before
@@ -150,75 +150,75 @@ test "basic ruin and recreate keeps the score exact" (seed: u64) {
 
 test "real-time planning: add lessons, keep the published timetable" {
     let f = small()
-    let m = bloodfold.examples.school.model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let cfg = bloodfold.SolverConfig<bloodfold.examples.school.School> { term: bloodfold.Termination { steps: 2000 } }
-    let r = bloodfold.solve(move m, move s, bloodfold.examples.school.constraints(), cfg)
+    let m = plasma.examples.school.model(f)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<plasma.examples.school.School> { term: plasma.Termination { steps: 2000 } }
+    let r = plasma.solve(move m, move s, plasma.examples.school.constraints(), cfg)
     assert r.score.is_feasible()
     let m2 = r.model
     let s2 = r.sol
     let before = s2.vars.clone()
-    let n = s2.count(bloodfold.examples.school.LESSON)
+    let n = s2.count(plasma.examples.school.LESSON)
     // Pin what was published, then add five lessons.
-    for e in 0..n { s2.pin(bloodfold.examples.school.LESSON, e.to_i64(), true) }
+    for e in 0..n { s2.pin(plasma.examples.school.LESSON, e.to_i64(), true) }
     for k in 0..5 {
         s2.facts.teacher.push(k.to_i64())
         s2.facts.group.push(k.to_i64())
         s2.facts.subject.push(k.to_i64())
     }
-    m2.resize_class(bloodfold.examples.school.LESSON, n + 5)
+    m2.resize_class(plasma.examples.school.LESSON, n + 5)
     s2.resize(m2)
-    let cfg2 = bloodfold.SolverConfig<bloodfold.examples.school.School> {
-        term: bloodfold.Termination { steps: 2000 },
+    let cfg2 = plasma.SolverConfig<plasma.examples.school.School> {
+        term: plasma.Termination { steps: 2000 },
         env: .StepAssert,
     }
-    let r2 = bloodfold.solve(move m2, move s2, bloodfold.examples.school.constraints(), cfg2)
+    let r2 = plasma.solve(move m2, move s2, plasma.examples.school.constraints(), cfg2)
     assert r2.stats.corruptions == 0
     assert r2.score.is_initialized()
     for e in 0..n {
-        assert r2.sol.val(bloodfold.examples.school.V_TS, e.to_i64()) == before[0][e]
-        assert r2.sol.val(bloodfold.examples.school.V_ROOM, e.to_i64()) == before[1][e]
+        assert r2.sol.val(plasma.examples.school.V_TS, e.to_i64()) == before[0][e]
+        assert r2.sol.val(plasma.examples.school.V_ROOM, e.to_i64()) == before[1][e]
     }
-    assert r2.score.without_init() == bloodfold.examples.school.easy_score(r2.sol)
+    assert r2.score.without_init() == plasma.examples.school.easy_score(r2.sol)
 }
 
 /// Fact change 1: lesson `a` gets teacher `b`.
-fn change_teacher(mut s: bloodfold.Sol<bloodfold.examples.school.School>, move fc: bloodfold.FactChange) {
+fn change_teacher(mut s: plasma.Sol<plasma.examples.school.School>, move fc: plasma.FactChange) {
     if fc.code == 1 { s.facts.teacher[fc.a.to_u64()] = fc.b }
 }
 
 /// Solves the small timetable until stopped, taking changes from `q`; returns the outcome.
-fn live_school(stop: std.tasks.CancelSource, q: bloodfold.ChangeQueue) -> (u64, bool, bool, i64) {
+fn live_school(stop: std.tasks.CancelSource, q: plasma.ChangeQueue) -> (u64, bool, bool, i64) {
     let f = small()
-    let m = bloodfold.examples.school.model(f)
-    let s = bloodfold.Sol.new(m, move f)
-    let cfg = bloodfold.SolverConfig<bloodfold.examples.school.School> {
+    let m = plasma.examples.school.model(f)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<plasma.examples.school.School> {
         // An unreachable score keeps it solving until stopped.
-        term: bloodfold.Termination { spent_ms: 60000, best_score: .Some(bloodfold.Score.hard_soft(1, 0)) },
+        term: plasma.Termination { spent_ms: 60000, best_score: .Some(plasma.Score.hard_soft(1, 0)) },
         on_fact_change: .Some(change_teacher),
     }
-    let r = bloodfold.solve_live(move m, move s, bloodfold.examples.school.constraints(), cfg, stop, q)
-    let exact = r.score.without_init() == bloodfold.examples.school.easy_score(r.sol)
-    let pinned = r.sol.is_pinned(bloodfold.examples.school.LESSON, 3)
-    (r.stats.changes, exact && r.sol.facts.teacher[0] == 5, pinned, r.sol.val(bloodfold.examples.school.V_TS, 3))
+    let r = plasma.solve_live(move m, move s, plasma.examples.school.constraints(), cfg, stop, q)
+    let exact = r.score.without_init() == plasma.examples.school.easy_score(r.sol)
+    let pinned = r.sol.is_pinned(plasma.examples.school.LESSON, 3)
+    (r.stats.changes, exact && r.sol.facts.teacher[0] == 5, pinned, r.sol.val(plasma.examples.school.V_TS, 3))
 }
 
 test "problem changes while solving" {
     provide { std.tasks.PoolTasks } {
         let stop = std.tasks.CancelSource.new()
-        let q = bloodfold.ChangeQueue.new()
+        let q = plasma.ChangeQueue.new()
         let out = scope {
             let t = fork { live_school(stop, q) }
             std.tasks.sleep(std.time.millis(200)) ?? ()
-            q.push(.Fact(bloodfold.FactChange { code: 1, a: 0, b: 5 }))
+            q.push(.Fact(plasma.FactChange { code: 1, a: 0, b: 5 }))
             std.tasks.sleep(std.time.millis(200)) ?? ()
-            q.push(.Assign { var: bloodfold.examples.school.V_TS, e: 3, value: 7 })
-            q.push(.Pin { class: bloodfold.examples.school.LESSON, e: 3, pinned: true })
+            q.push(.Assign { var: plasma.examples.school.V_TS, e: 3, value: 7 })
+            q.push(.Pin { class: plasma.examples.school.LESSON, e: 3, pinned: true })
             std.tasks.sleep(std.time.millis(300)) ?? ()
             stop.cancel()
             t.join_ok()
         }
-        bloodfold.ChangeQueue.close(move q)
+        plasma.ChangeQueue.close(move q)
         std.tasks.CancelSource.close(move stop)
         assert out.0 == 3
         assert out.1

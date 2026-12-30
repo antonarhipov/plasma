@@ -23,7 +23,7 @@ import ai.timefold.solver.core.config.solver.termination.TerminationConfig;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Same generator (SplitMix64) and constraints as bloodfold's examples/vrp.blood. */
+/** Same generator (SplitMix64) and constraints as plasma's examples/vrp.blood. */
 public class VrpBench {
 
     static final int DEPOT_X = 50, DEPOT_Y = 50;

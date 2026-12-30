@@ -1,4 +1,4 @@
-namespace bloodfold.bench.employees
+namespace plasma.bench.employees
 
 fn print_line(s: str) needs { std.sys.Stdio } {
     let line = s.clone()
@@ -6,7 +6,7 @@ fn print_line(s: str) needs { std.sys.Stdio } {
     let _ = std.sys.Stdio.write_out(line) ?? ()
 }
 
-fn checksums(f: bloodfold.examples.employees.Staff) -> str {
+fn checksums(f: plasma.examples.employees.Staff) -> str {
     let a: i64 = 0
     for x in f.skills { a += x }
     let b: i64 = 0
@@ -46,35 +46,35 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let nd: u64 = 14
     if std.sys.Env.arg(4) is .Some(a) { ne = std.num.parse_u64(a) ?? 30 }
     if std.sys.Env.arg(5) is .Some(a) { nd = std.num.parse_u64(a) ?? 14 }
-    let f = bloodfold.examples.employees.generate(ne, nd, seed)
+    let f = plasma.examples.employees.generate(ne, nd, seed)
     print_line(checksums(f))
-    let m = bloodfold.examples.employees.model(f)
-    m.set_difficulty(bloodfold.examples.employees.SHIFT, shift_difficulty)
-    m.set_strength(bloodfold.examples.employees.V_EMP, employee_strength)
-    m.set_selection_weight(bloodfold.examples.employees.SHIFT, shift_weight)
-    let s = bloodfold.Sol.new(m, move f)
+    let m = plasma.examples.employees.model(f)
+    m.set_difficulty(plasma.examples.employees.SHIFT, shift_difficulty)
+    m.set_strength(plasma.examples.employees.V_EMP, employee_strength)
+    m.set_selection_weight(plasma.examples.employees.SHIFT, shift_weight)
+    let s = plasma.Sol.new(m, move f)
     if partial {
         let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX) ?? std.bytes.Bytes.new()
         let text = bytes.to_str() ?? ""
         for line in text.split("\n") {
             let p = std.text.trim(line).split(" ")
             if p.len() == 3 && p[0] == "S" {
-                s.assign(bloodfold.examples.employees.V_EMP, std.num.parse_i64(p[1]) ?? 0, std.num.parse_i64(p[2]) ?? -1)
+                s.assign(plasma.examples.employees.V_EMP, std.num.parse_i64(p[1]) ?? 0, std.num.parse_i64(p[2]) ?? -1)
             } else if p.len() == 2 && p[0] == "P" {
-                s.pin(bloodfold.examples.employees.SHIFT, std.num.parse_i64(p[1]) ?? 0, true)
+                s.pin(plasma.examples.employees.SHIFT, std.num.parse_i64(p[1]) ?? 0, true)
             }
         }
     }
     let ch_arg = if std.sys.Env.arg(3) is .Some(a) { a.clone() } else { "" }
     let ch_only = std.text.starts_with(ch_arg, "ch")
-    let kind: bloodfold.ConstructionKind = if ch_arg == "ch:FIRST_FIT_DECREASING" { .FirstFitDecreasing }
+    let kind: plasma.ConstructionKind = if ch_arg == "ch:FIRST_FIT_DECREASING" { .FirstFitDecreasing }
         else if ch_arg == "ch:WEAKEST_FIT" { .WeakestFit }
         else if ch_arg == "ch:WEAKEST_FIT_DECREASING" { .WeakestFitDecreasing }
         else if ch_arg == "ch:STRONGEST_FIT" { .StrongestFit }
         else if ch_arg == "ch:STRONGEST_FIT_DECREASING" { .StrongestFitDecreasing }
         else if ch_arg == "ch:ALLOCATE_TO_VALUE_FROM_QUEUE" { .AllocateToValueFromQueue }
         else if ch_arg == "ch:CHEAPEST_INSERTION" { .CheapestInsertion }
-        else if ch_arg == "ch:DEFAULT" { bloodfold.Construction {}.kind }
+        else if ch_arg == "ch:DEFAULT" { plasma.Construction {}.kind }
         else { .FirstFit }
     let ls_steps: u64 = 0
     if std.sys.Env.arg(6) is .Some(a) { ls_steps = std.num.parse_u64(a) ?? 0 }
@@ -84,101 +84,101 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let accm = std.text.starts_with(ch_arg, "acc:")
     let unimproved: u64 = 0
     if std.sys.Env.arg(8) is .Some(a) { unimproved = std.num.parse_u64(a) ?? 0 }
-    let acceptor: bloodfold.Acceptor = if ch_arg == "acc:HILL_CLIMBING" { .HillClimbing }
+    let acceptor: plasma.Acceptor = if ch_arg == "acc:HILL_CLIMBING" { .HillClimbing }
         else if ch_arg == "acc:DIVERSIFIED_LATE_ACCEPTANCE" { .DiversifiedLateAcceptance(5) }
         else if ch_arg == "acc:GREAT_DELUGE" { .GreatDeluge(0.00000005) }
         else if ch_arg == "acc:STEP_COUNTING_HILL_CLIMBING" { .StepCountingHillClimbing(400) }
-        else if ch_arg == "acc:SIMULATED_ANNEALING" { .SimulatedAnnealing(bloodfold.Score.hard_medium_soft(0, 0, 20)) }
+        else if ch_arg == "acc:SIMULATED_ANNEALING" { .SimulatedAnnealing(plasma.Score.hard_medium_soft(0, 0, 20)) }
         else { .LateAcceptance(400) }
     let pillar = ch_arg == "tabu-pillar"
     // `tabu-shuffled`: the same tabu search over one shuffled move list per step.
     let shuffled = ch_arg == "tabu-shuffled"
     let tabu = ch_arg == "tabu" || pillar || shuffled
-    let sels: Vec<bloodfold.Selector> = if pillar {
+    let sels: Vec<plasma.Selector> = if pillar {
         [
-            bloodfold.Selector { kind: .Change }, bloodfold.Selector { kind: .Swap },
-            bloodfold.Selector { kind: .PillarChange, sub_pillars: false },
-            bloodfold.Selector { kind: .PillarSwap, sub_pillars: false },
+            plasma.Selector { kind: .Change }, plasma.Selector { kind: .Swap },
+            plasma.Selector { kind: .PillarChange, sub_pillars: false },
+            plasma.Selector { kind: .PillarSwap, sub_pillars: false },
         ]
     } else { [] }
-    let phases: Vec<bloodfold.Phase> = if tabu {
+    let phases: Vec<plasma.Phase> = if tabu {
         // The same tabu search as the Java side: entity tabu 7, 1000 accepted moves per step,
         // change and swap moves in original order.
         [
-            .Construction(bloodfold.Construction {}),
-            .LocalSearch(bloodfold.LocalSearch {
-                acceptor: bloodfold.Acceptor.tabu(7),
+            .Construction(plasma.Construction {}),
+            .LocalSearch(plasma.LocalSearch {
+                acceptor: plasma.Acceptor.tabu(7),
                 accepted_count_limit: if pillar { std.u64.MAX } else { 1000 },
                 order: if shuffled { .Shuffled } else { .Original },
                 selectors: sels,
-                term: bloodfold.Termination { steps: ls_steps },
+                term: plasma.Termination { steps: ls_steps },
             }),
         ]
     } else if accm {
         [
-            .Construction(bloodfold.Construction {}),
-            .LocalSearch(bloodfold.LocalSearch {
+            .Construction(plasma.Construction {}),
+            .LocalSearch(plasma.LocalSearch {
                 acceptor,
                 accepted_count_limit: std.u64.MAX,
                 order: .Original,
                 // Arg 8 switches to an unimproved step count limit.
-                term: if unimproved > 0 { bloodfold.Termination { unimproved_steps: unimproved } } else { bloodfold.Termination { steps: ls_steps } },
+                term: if unimproved > 0 { plasma.Termination { unimproved_steps: unimproved } } else { plasma.Termination { steps: ls_steps } },
             }),
         ]
     } else if ch_arg == "wp" {
         // Late acceptance over a probabilistic change selector (shift weight id % 3) and swap.
         [
-            .Construction(bloodfold.Construction {}),
-            .LocalSearch(bloodfold.LocalSearch {
-                selectors: [bloodfold.Selector { kind: .Change, probabilistic: true }, bloodfold.Selector.swap()],
-                term: bloodfold.Termination { steps: ls_steps },
+            .Construction(plasma.Construction {}),
+            .LocalSearch(plasma.LocalSearch {
+                selectors: [plasma.Selector { kind: .Change, probabilistic: true }, plasma.Selector.swap()],
+                term: plasma.Termination { steps: ls_steps },
             }),
         ]
     } else if ch_arg == "rp" {
         // Late acceptance over random change, swap, pillar change and pillar swap (sub-pillars).
         [
-            .Construction(bloodfold.Construction {}),
-            .LocalSearch(bloodfold.LocalSearch {
-                selectors: [bloodfold.Selector.change(), bloodfold.Selector.swap(), bloodfold.Selector.pillar_change(), bloodfold.Selector.pillar_swap()],
-                term: bloodfold.Termination { steps: ls_steps },
+            .Construction(plasma.Construction {}),
+            .LocalSearch(plasma.LocalSearch {
+                selectors: [plasma.Selector.change(), plasma.Selector.swap(), plasma.Selector.pillar_change(), plasma.Selector.pillar_swap()],
+                term: plasma.Termination { steps: ls_steps },
             }),
         ]
     } else if ch_arg == "ls" {
         // Timefold's default local search (late acceptance, random change and swap), step limited.
         [
-            .Construction(bloodfold.Construction {}),
-            .LocalSearch(bloodfold.LocalSearch { term: bloodfold.Termination { steps: ls_steps } }),
+            .Construction(plasma.Construction {}),
+            .LocalSearch(plasma.LocalSearch { term: plasma.Termination { steps: ls_steps } }),
         ]
     } else if rr {
         // Ruin and recreate only (Timefold defaults: 5 to 20 shifts), late acceptance.
         [
-            .Construction(bloodfold.Construction {}),
-            .LocalSearch(bloodfold.LocalSearch {
-                selectors: [bloodfold.Selector { kind: .BasicRuinRecreate }],
-                term: bloodfold.Termination { steps: ls_steps },
+            .Construction(plasma.Construction {}),
+            .LocalSearch(plasma.LocalSearch {
+                selectors: [plasma.Selector { kind: .BasicRuinRecreate }],
+                term: plasma.Termination { steps: ls_steps },
             }),
         ]
-    } else if ch_only { [.Construction(bloodfold.Construction { kind })] }
-    else if ch_arg == "ex:BRUTE_FORCE" { [.Exhaustive(bloodfold.Exhaustive { kind: .BruteForce })] }
-    else if ch_arg == "ex:BRANCH_AND_BOUND" { [.Exhaustive(bloodfold.Exhaustive {})] }
+    } else if ch_only { [.Construction(plasma.Construction { kind })] }
+    else if ch_arg == "ex:BRUTE_FORCE" { [.Exhaustive(plasma.Exhaustive { kind: .BruteForce })] }
+    else if ch_arg == "ex:BRANCH_AND_BOUND" { [.Exhaustive(plasma.Exhaustive {})] }
     else { [] }
-    let cfg = bloodfold.SolverConfig<bloodfold.examples.employees.Staff> { term: bloodfold.Termination.spent_seconds(secs), phases }
+    let cfg = plasma.SolverConfig<plasma.examples.employees.Staff> { term: plasma.Termination.spent_seconds(secs), phases }
     // Arg 7 `tb` adds a tie-break constraint (same on the Java side), so nearly every move scores
     // differently and traces can be compared past the random pick among tied moves.
     let tb = if std.sys.Env.arg(7) is .Some(a) { a == "tb" } else { false }
-    let net = bloodfold.examples.employees.constraints()
+    let net = plasma.examples.employees.constraints()
     if tb {
-        let sh = net.for_each(bloodfold.examples.employees.SHIFT)
-        let _ = net.penalize_by(sh, "Tie break", bloodfold.Score.hard_medium_soft(0, 0, 1), tie_break)
+        let sh = net.for_each(plasma.examples.employees.SHIFT)
+        let _ = net.penalize_by(sh, "Tie break", plasma.Score.hard_medium_soft(0, 0, 1), tie_break)
     }
-    let r = bloodfold.solve(move m, move s, move net, cfg)
+    let r = plasma.solve(move m, move s, move net, cfg)
     let ms = std.num.max(r.stats.spent_ms, 1)
     print_line("score ${r.score.to_text()}")
     print_line("spent ${r.stats.spent_ms} ms, steps ${r.stats.steps}, moves ${r.stats.moves}")
     print_line("moves/s ${r.stats.moves * 1000 / ms}")
     if dump {
-        for e in 0..r.sol.count(bloodfold.examples.employees.SHIFT) {
-            print_line("S $e ${r.sol.val(bloodfold.examples.employees.V_EMP, e.to_i64())}")
+        for e in 0..r.sol.count(plasma.examples.employees.SHIFT) {
+            print_line("S $e ${r.sol.val(plasma.examples.employees.V_EMP, e.to_i64())}")
         }
     }
     for c in r.calc.cons {
@@ -187,18 +187,18 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
 }
 
 fn score_stdin(explain: bool) needs { std.sys.Stdio } {
-    let f = bloodfold.examples.employees.generate(30, 14, 1)
+    let f = plasma.examples.employees.generate(30, 14, 1)
     print_line(checksums(f))
-    let m = bloodfold.examples.employees.model(f)
-    let s = bloodfold.Sol.new(m, move f)
+    let m = plasma.examples.employees.model(f)
+    let s = plasma.Sol.new(m, move f)
     let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX) ?? std.bytes.Bytes.new()
     let text = bytes.to_str() ?? ""
     for line in text.split("\n") {
         let p = std.text.trim(line).split(" ")
         if p.len() != 3 || p[0] != "S" { continue }
-        s.assign(bloodfold.examples.employees.V_EMP, std.num.parse_i64(p[1]) ?? 0, std.num.parse_i64(p[2]) ?? -1)
+        s.assign(plasma.examples.employees.V_EMP, std.num.parse_i64(p[1]) ?? 0, std.num.parse_i64(p[2]) ?? -1)
     }
-    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.employees.constraints())
+    let d = plasma.Director.new(move m, move s, plasma.examples.employees.constraints())
     if explain {
         // Per constraint: total and match count; per shift and employee: indictment score and
         // match count. Same line format as the Java side, for a sorted diff.
@@ -208,40 +208,40 @@ fn score_stdin(explain: bool) needs { std.sys.Stdio } {
             if !c.total.is_zero() { print_line("T ${c.name}|${c.total.to_text()}") }
         }
         for i in d.calc.indictments() {
-            let kind = if i.class == bloodfold.examples.employees.SHIFT { "shift" } else if i.class == bloodfold.examples.employees.EMPLOYEE { "employee" } else { "" }
+            let kind = if i.class == plasma.examples.employees.SHIFT { "shift" } else if i.class == plasma.examples.employees.EMPLOYEE { "employee" } else { "" }
             if kind == "" { continue }
             print_line("I $kind ${i.e}|${i.score.to_text()}|${i.count}")
         }
         return
     }
-    print_line("bloodfold score ${d.score().to_text()}")
-    print_line("easy score ${bloodfold.examples.employees.easy_score(d.sol).to_text()}")
+    print_line("plasma score ${d.score().to_text()}")
+    print_line("easy score ${plasma.examples.employees.easy_score(d.sol).to_text()}")
 }
 
 /// Selection weight of a shift for the `wp` mode: its id modulo 3, so a third weigh nothing.
-fn shift_weight(s: bloodfold.Sol<bloodfold.examples.employees.Staff>, e: i64) -> i64 { e % 3 }
+fn shift_weight(s: plasma.Sol<plasma.examples.employees.Staff>, e: i64) -> i64 { e % 3 }
 
 /// A random assignment of the seed-1 data (a quarter of the shifts unassigned), with
-/// bloodfold's score and per-constraint totals, for cross-checking every constraint.
+/// plasma's score and per-constraint totals, for cross-checking every constraint.
 fn random_assignment(seed: u64) needs { std.sys.Stdio } {
-    let f = bloodfold.examples.employees.generate(30, 14, 1)
-    let m = bloodfold.examples.employees.model(f)
-    let s = bloodfold.Sol.new(m, move f)
+    let f = plasma.examples.employees.generate(30, 14, 1)
+    let m = plasma.examples.employees.model(f)
+    let s = plasma.Sol.new(m, move f)
     let r = std.rand.seeded(seed)
-    let n = s.count(bloodfold.examples.employees.SHIFT)
+    let n = s.count(plasma.examples.employees.SHIFT)
     for e in 0..n {
         let v = if r.below(4) == 0 { -1 } else { r.below(5).to_i64() }
-        s.assign(bloodfold.examples.employees.V_EMP, e.to_i64(), v)
+        s.assign(plasma.examples.employees.V_EMP, e.to_i64(), v)
         print_line("S $e $v")
     }
-    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.employees.constraints())
-    print_line("bloodfold score ${d.score().to_text()}")
+    let d = plasma.Director.new(move m, move s, plasma.examples.employees.constraints())
+    print_line("plasma score ${d.score().to_text()}")
     for c in d.calc.cons { print_line("  ${c.name}: ${c.total.to_text()}") }
 }
 
-fn shift_difficulty(s: bloodfold.Sol<bloodfold.examples.employees.Staff>, e: i64) -> i64 { s.facts.skill[e.to_u64()] }
+fn shift_difficulty(s: plasma.Sol<plasma.examples.employees.Staff>, e: i64) -> i64 { s.facts.skill[e.to_u64()] }
 
-fn employee_strength(s: bloodfold.Sol<bloodfold.examples.employees.Staff>, x: i64) -> i64 {
+fn employee_strength(s: plasma.Sol<plasma.examples.employees.Staff>, x: i64) -> i64 {
     let k = s.facts.skills[x.to_u64()]
     let n: i64 = 0
     for b in 0..8 {
@@ -250,9 +250,9 @@ fn employee_strength(s: bloodfold.Sol<bloodfold.examples.employees.Staff>, x: i6
     n
 }
 
-fn tie_break(s: bloodfold.Sol<bloodfold.examples.employees.Staff>, t: bloodfold.Tuple) -> i64 {
+fn tie_break(s: plasma.Sol<plasma.examples.employees.Staff>, t: plasma.Tuple) -> i64 {
     // A multiplicative hash of (shift, employee): no linear or quadratic structure, so
     // swaps and pairs of swaps don't cancel out.
-    let k = t.a() * 100 + s.val(bloodfold.examples.employees.V_EMP, t.a())
+    let k = t.a() * 100 + s.val(plasma.examples.employees.V_EMP, t.a())
     (k * 2654435761) % 4294967296 % 1000003
 }

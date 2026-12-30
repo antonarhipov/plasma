@@ -1,4 +1,4 @@
-namespace bloodfold.bench.scores
+namespace plasma.bench.scores
 
 fn print_line(s: str) needs { std.sys.Stdio } {
     let line = s.clone()
@@ -10,11 +10,11 @@ fn print_line(s: str) needs { std.sys.Stdio } {
 /// type, matched line for line by bench/java ScoreBench (same MINSTD generator).
 pub fn main() needs { std.sys.Stdio } {
     let x: i64 = 1
-    let kinds: Vec<bloodfold.ScoreKind> = [.Simple, .HardSoft, .HardMediumSoft, .Bendable { hard: 2, soft: 3 }, .HardSoftDecimal { scale: 2 }]
+    let kinds: Vec<plasma.ScoreKind> = [.Simple, .HardSoft, .HardMediumSoft, .Bendable { hard: 2, soft: 3 }, .HardSoftDecimal { scale: 2 }]
     for k in kinds {
         for _ in 0..200 {
-            let a = bloodfold.Score.zero(k)
-            let b = bloodfold.Score.zero(k)
+            let a = plasma.Score.zero(k)
+            let b = plasma.Score.zero(k)
             for i in 0..k.levels() {
                 x = (x * 48271) % 2147483647
                 a.l[i] = x % 21 - 10

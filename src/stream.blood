@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// "No record": an empty slot in the network's index arrays.
 pub const NIL: u32 = 4294967295

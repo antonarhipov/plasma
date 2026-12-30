@@ -1,4 +1,4 @@
-namespace bloodfold.bench
+namespace plasma.bench
 
 fn print_line(s: str) needs { std.sys.Stdio } {
     let line = s.clone()
@@ -11,35 +11,35 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let secs: u64 = 10
     if std.sys.Env.arg(0) is .Some(a) { secs = std.num.parse_u64(a) ?? 10 }
     let dump = if std.sys.Env.arg(1) is .Some(a) { a == "dump" } else { false }
-    let f = bloodfold.examples.school.generate(5, 10, 10, 400, 40, 20, 1)
+    let f = plasma.examples.school.generate(5, 10, 10, 400, 40, 20, 1)
     let sum: i64 = 0
     for t in f.teacher { sum += t }
     print_line("teacher checksum $sum")
-    let m = bloodfold.examples.school.model(f)
-    let s = bloodfold.Sol.new(m, move f)
+    let m = plasma.examples.school.model(f)
+    let s = plasma.Sol.new(m, move f)
     let ch_only = if std.sys.Env.arg(3) is .Some(a) { a == "ch" } else { false }
     // `ls`: the default phases with a step limit (arg 4) on local search.
     let ls = if std.sys.Env.arg(3) is .Some(a) { a == "ls" } else { false }
     let ls_steps: u64 = 1000
     if std.sys.Env.arg(4) is .Some(a) { ls_steps = std.num.parse_u64(a) ?? 1000 }
-    let cfg = bloodfold.SolverConfig<bloodfold.examples.school.School> {
-        term: bloodfold.Termination.spent_seconds(secs),
-        phases: if ch_only { [.Construction(bloodfold.Construction {})] } else if ls {
+    let cfg = plasma.SolverConfig<plasma.examples.school.School> {
+        term: plasma.Termination.spent_seconds(secs),
+        phases: if ch_only { [.Construction(plasma.Construction {})] } else if ls {
             [
-                .Construction(bloodfold.Construction {}),
-                .LocalSearch(bloodfold.LocalSearch { term: bloodfold.Termination { steps: ls_steps } }),
+                .Construction(plasma.Construction {}),
+                .LocalSearch(plasma.LocalSearch { term: plasma.Termination { steps: ls_steps } }),
             ]
         } else { [] },
     }
-    let r = bloodfold.solve(move m, move s, bloodfold.examples.school.constraints(), cfg)
+    let r = plasma.solve(move m, move s, plasma.examples.school.constraints(), cfg)
     let ms = std.num.max(r.stats.spent_ms, 1)
     print_line("score ${r.score.to_text()}")
     print_line("spent ${r.stats.spent_ms} ms, steps ${r.stats.steps}, moves ${r.stats.moves}")
     print_line("moves/s ${r.stats.moves * 1000 / ms}")
     if dump {
-        for e in 0..r.sol.count(bloodfold.examples.school.LESSON) {
+        for e in 0..r.sol.count(plasma.examples.school.LESSON) {
             let l = e.to_i64()
-            print_line("L $l ${r.sol.val(bloodfold.examples.school.V_TS, l)} ${r.sol.val(bloodfold.examples.school.V_ROOM, l)}")
+            print_line("L $l ${r.sol.val(plasma.examples.school.V_TS, l)} ${r.sol.val(plasma.examples.school.V_ROOM, l)}")
         }
     }
     for c in r.calc.cons {

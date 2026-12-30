@@ -22,7 +22,7 @@ import ai.timefold.solver.core.config.solver.termination.TerminationConfig;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Same generator (SplitMix64) and constraints as bloodfold's examples/employees.blood. */
+/** Same generator (SplitMix64) and constraints as plasma's examples/employees.blood. */
 public class EmployeeBench {
 
     public record Employee(@PlanningId int id, int skills) {}
@@ -126,7 +126,7 @@ public class EmployeeBench {
                     .groupBy(EmpDay::emp, ConstraintCollectors.count())
                     .filter((e, c) -> c > 3)
                     .penalize(soft, (e, c) -> c - 3).asConstraint("More than three working days"),
-                // n * sum(x^2) - (sum x)^2 over per-employee shift counts (bloodfold's load balance).
+                // n * sum(x^2) - (sum x)^2 over per-employee shift counts (plasma's load balance).
                 f.forEach(Shift.class).groupBy(Shift::emp, ConstraintCollectors.count())
                     .groupBy(ConstraintCollectors.sum((Integer e, Long c) -> c * c),
                              ConstraintCollectors.sum((Integer e, Long c) -> c),

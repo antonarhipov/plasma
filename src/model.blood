@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// The value of an unassigned planning variable.
 pub const UNASSIGNED: i64 = -1

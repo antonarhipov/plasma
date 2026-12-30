@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// When to stop a solver or a phase. Every limit left at 0 (or `.None`, or `false`) is off; the
 /// first limit reached stops (Timefold's `OR` composition). With `all: true` every limit that

@@ -4,8 +4,8 @@
 /// kinds and capacities, some lessons are doubles, part-time teachers have days off, and every
 /// class starts the week with a pinned tutor period in its own homeroom.
 ///
-/// Run it: `blood run --release bloodfold.examples.timetable.main -- 30 7A`
-namespace bloodfold.examples.timetable
+/// Run it: `blood run --release plasma.examples.timetable.main -- 30 7A`
+namespace plasma.examples.timetable
 
 pub struct Week {
     // Timeslots
@@ -275,7 +275,7 @@ pub fn northfield() -> Week {
 }
 
 /// The lessons' rooms: of the subject's kind and big enough for the class.
-fn room_fits(s: bloodfold.Sol<Week>, e: i64, room: i64) -> bool {
+fn room_fits(s: plasma.Sol<Week>, e: i64, room: i64) -> bool {
     let f = s.facts
     let r = room.to_u64()
     let l = e.to_u64()
@@ -283,15 +283,15 @@ fn room_fits(s: bloodfold.Sol<Week>, e: i64, room: i64) -> bool {
 }
 
 /// Specialist rooms and doubles are the hard part: place them first.
-fn difficulty(s: bloodfold.Sol<Week>, e: i64) -> i64 {
+fn difficulty(s: plasma.Sol<Week>, e: i64) -> i64 {
     let f = s.facts
     let l = e.to_u64()
     let k = if f.subject_room[f.subject[l].to_u64()] != CLASSROOM { 2 } else { 0 }
     k + if f.is_double[l] { 1 } else { 0 }
 }
 
-pub fn model(w: Week) -> bloodfold.Model<Week> {
-    let m = bloodfold.Model.new<Week>()
+pub fn model(w: Week) -> plasma.Model<Week> {
+    let m = plasma.Model.new<Week>()
     let _ = m.entity("Lesson", w.subject.len())
     let _ = m.fact("Timeslot", w.ts_day.len())
     let _ = m.fact("Room", w.room_name.len())
@@ -303,8 +303,8 @@ pub fn model(w: Week) -> bloodfold.Model<Week> {
 }
 
 /// A solution with every tutor period pinned to Monday 08:00 in the class's homeroom.
-pub fn initial(m: bloodfold.Model<Week>, move w: Week) -> bloodfold.Sol<Week> {
-    let s = bloodfold.Sol.new(m, move w)
+pub fn initial(m: plasma.Model<Week>, move w: Week) -> plasma.Sol<Week> {
+    let s = plasma.Sol.new(m, move w)
     for e in 0..s.facts.subject.len() {
         if s.facts.subject[e] != TUTOR { continue }
         let l = e.to_i64()
@@ -318,23 +318,23 @@ pub fn initial(m: bloodfold.Model<Week>, move w: Week) -> bloodfold.Sol<Week> {
 // ---------------------------------------------------------------------------------------------
 // Constraints
 
-pub fn ts(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.val(V_TS, t.a()) }
-pub fn room(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.val(V_ROOM, t.a()) }
-pub fn teacher(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.teacher[t.a().to_u64()] }
-pub fn group(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.group[t.a().to_u64()] }
-pub fn subject(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.subject[t.a().to_u64()] }
-pub fn unit(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.unit[t.a().to_u64()] }
-pub fn day(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.ts_day[ts(s, t).to_u64()] }
-pub fn period(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.ts_period[ts(s, t).to_u64()] }
-fn group_day(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { group(s, t) * DAYS + day(s, t) }
-fn teacher_day(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { teacher(s, t) * DAYS + day(s, t) }
+pub fn ts(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { s.val(V_TS, t.a()) }
+pub fn room(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { s.val(V_ROOM, t.a()) }
+pub fn teacher(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { s.facts.teacher[t.a().to_u64()] }
+pub fn group(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { s.facts.group[t.a().to_u64()] }
+pub fn subject(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { s.facts.subject[t.a().to_u64()] }
+pub fn unit(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { s.facts.unit[t.a().to_u64()] }
+pub fn day(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { s.facts.ts_day[ts(s, t).to_u64()] }
+pub fn period(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { s.facts.ts_period[ts(s, t).to_u64()] }
+fn group_day(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { group(s, t) * DAYS + day(s, t) }
+fn teacher_day(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { teacher(s, t) * DAYS + day(s, t) }
 
-fn day_off(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool {
+fn day_off(s: plasma.Sol<Week>, t: plasma.Tuple) -> bool {
     (s.facts.teacher_off[teacher(s, t).to_u64()] & (1 << day(s, t))) != 0
 }
 
 /// Both halves of a double lesson: same day, neighbouring periods, not across lunch.
-fn adjacent(s: bloodfold.Sol<Week>, a: i64, b: i64) -> bool {
+fn adjacent(s: plasma.Sol<Week>, a: i64, b: i64) -> bool {
     let ta = s.val(V_TS, a).to_u64()
     let tb = s.val(V_TS, b).to_u64()
     let pa = s.facts.ts_period[ta]
@@ -342,57 +342,57 @@ fn adjacent(s: bloodfold.Sol<Week>, a: i64, b: i64) -> bool {
     s.facts.ts_day[ta] == s.facts.ts_day[tb] && (pa - pb == 1 || pb - pa == 1) && std.num.min(pa, pb) != BEFORE_LUNCH
 }
 
-fn split(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool { !adjacent(s, t.a(), t.b()) }
-fn room_change(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool { s.val(V_ROOM, t.a()) != s.val(V_ROOM, t.b()) }
+fn split(s: plasma.Sol<Week>, t: plasma.Tuple) -> bool { !adjacent(s, t.a(), t.b()) }
+fn room_change(s: plasma.Sol<Week>, t: plasma.Tuple) -> bool { s.val(V_ROOM, t.a()) != s.val(V_ROOM, t.b()) }
 
 /// Group-by output (key, first period, last period, lessons): free periods in between.
-fn gaps(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { t.c() - t.b() + 1 - t.d() }
-fn has_gaps(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool { gaps(s, t) > 0 }
+fn gaps(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { t.c() - t.b() + 1 - t.d() }
+fn has_gaps(s: plasma.Sol<Week>, t: plasma.Tuple) -> bool { gaps(s, t) > 0 }
 
 /// Group-by output (group, subject, day, units): more than one lesson of the subject that day.
-fn repeats(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { t.d() - 1 }
-fn repeated(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool { t.d() > 1 }
+fn repeats(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { t.d() - 1 }
+fn repeated(s: plasma.Sol<Week>, t: plasma.Tuple) -> bool { t.d() > 1 }
 
-fn core_after_lunch(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool {
+fn core_after_lunch(s: plasma.Sol<Week>, t: plasma.Tuple) -> bool {
     let sub = subject(s, t)
     (sub == MATHS || sub == ENGLISH) && period(s, t) > BEFORE_LUNCH
 }
 
-fn young_last_period(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool {
+fn young_last_period(s: plasma.Sol<Week>, t: plasma.Tuple) -> bool {
     s.facts.group_year[group(s, t).to_u64()] <= 8 && period(s, t) == PERIODS - 1
 }
 
-fn away_from_homeroom(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool {
+fn away_from_homeroom(s: plasma.Sol<Week>, t: plasma.Tuple) -> bool {
     let f = s.facts
     let l = t.a().to_u64()
     f.subject_room[f.subject[l].to_u64()] == CLASSROOM && room(s, t) != f.group_home[f.group[l].to_u64()]
 }
 
 /// Group-by output (teacher-day, lessons): periods taught beyond six.
-fn over_six(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool { t.b() > 6 }
-fn above_six(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { t.b() - 6 }
+fn over_six(s: plasma.Sol<Week>, t: plasma.Tuple) -> bool { t.b() > 6 }
+fn above_six(s: plasma.Sol<Week>, t: plasma.Tuple) -> i64 { t.b() - 6 }
 
-pub fn constraints() -> bloodfold.Network<Week> {
-    let n = bloodfold.Network.new<Week>(.HardSoft)
-    let hard = bloodfold.Score.hard_soft(1, 0)
-    let soft = bloodfold.Score.hard_soft(0, 1)
-    let soft2 = bloodfold.Score.hard_soft(0, 2)
-    let soft3 = bloodfold.Score.hard_soft(0, 3)
+pub fn constraints() -> plasma.Network<Week> {
+    let n = plasma.Network.new<Week>(.HardSoft)
+    let hard = plasma.Score.hard_soft(1, 0)
+    let soft = plasma.Score.hard_soft(0, 1)
+    let soft2 = plasma.Score.hard_soft(0, 2)
+    let soft3 = plasma.Score.hard_soft(0, 3)
     let lessons = n.for_each(LESSON)
 
-    let rc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(room, room)])
+    let rc = n.for_each_unique_pair(LESSON, [plasma.Joiner.equal(ts, ts), plasma.Joiner.equal(room, room)])
     let _ = n.penalize(rc, "Room conflict", hard)
-    let tc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(teacher, teacher)])
+    let tc = n.for_each_unique_pair(LESSON, [plasma.Joiner.equal(ts, ts), plasma.Joiner.equal(teacher, teacher)])
     let _ = n.penalize(tc, "Teacher conflict", hard)
-    let gc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(group, group)])
+    let gc = n.for_each_unique_pair(LESSON, [plasma.Joiner.equal(ts, ts), plasma.Joiner.equal(group, group)])
     let _ = n.penalize(gc, "Class conflict", hard)
     let _ = n.penalize(n.filter(lessons, day_off), "Teacher's day off", hard)
-    let halves = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(unit, unit)])
+    let halves = n.for_each_unique_pair(LESSON, [plasma.Joiner.equal(unit, unit)])
     let _ = n.penalize(n.filter(halves, split), "Double lesson split", hard)
 
-    let gd = n.group_by(lessons, [group_day], [.Min { f: period }, .Max { f: period }, bloodfold.Collector.count()])
+    let gd = n.group_by(lessons, [group_day], [.Min { f: period }, .Max { f: period }, plasma.Collector.count()])
     let _ = n.penalize_by(n.filter(gd, has_gaps), "Free period for a class", soft3, gaps)
-    let td = n.group_by(lessons, [teacher_day], [.Min { f: period }, .Max { f: period }, bloodfold.Collector.count()])
+    let td = n.group_by(lessons, [teacher_day], [.Min { f: period }, .Max { f: period }, plasma.Collector.count()])
     let _ = n.penalize_by(n.filter(td, has_gaps), "Free period for a teacher", soft, gaps)
     let sd = n.group_by(lessons, [group, subject, day], [.CountDistinct { f: unit }])
     let _ = n.penalize_by(n.filter(sd, repeated), "Subject twice in a day", soft2, repeats)
@@ -400,13 +400,13 @@ pub fn constraints() -> bloodfold.Network<Week> {
     let _ = n.penalize(n.filter(lessons, young_last_period), "Years 7 and 8 finish early", soft2)
     let _ = n.penalize(n.filter(lessons, away_from_homeroom), "Class in its homeroom", soft)
     let _ = n.penalize(n.filter(halves, room_change), "Double lesson in one room", soft)
-    let busy = n.group_by(lessons, [teacher_day], [bloodfold.Collector.count()])
+    let busy = n.group_by(lessons, [teacher_day], [plasma.Collector.count()])
     let _ = n.penalize_by(n.filter(busy, over_six), "Teacher teaches at most six periods a day", soft2, above_six)
     n
 }
 
 /// The same constraints, computed from scratch (for differential testing).
-pub fn easy_score(s: bloodfold.Sol<Week>) -> bloodfold.Score {
+pub fn easy_score(s: plasma.Sol<Week>) -> plasma.Score {
     let f = s.facts
     let hard: i64 = 0
     let soft: i64 = 0
@@ -463,7 +463,7 @@ pub fn easy_score(s: bloodfold.Sol<Week>) -> bloodfold.Score {
     for c in per.values_view() {
         if c > 1 { soft -= 2 * (c - 1) }
     }
-    bloodfold.Score.hard_soft(hard, soft)
+    plasma.Score.hard_soft(hard, soft)
 }
 
 fn day_count(slots: Vec<i64>, k: u64) -> i64 {
@@ -503,7 +503,7 @@ fn print_line(s: str) needs { std.sys.Stdio } {
 }
 
 /// The week of one class (`for_teacher` false) or one teacher, as a grid of periods by days.
-pub fn grid(s: bloodfold.Sol<Week>, who: i64, for_teacher: bool) -> str {
+pub fn grid(s: plasma.Sol<Week>, who: i64, for_teacher: bool) -> str {
     let f = s.facts
     let title = if for_teacher { f.teacher_name[who.to_u64()].clone() } else { "Class ${f.group_name[who.to_u64()]}" }
     let out = "$title\n"
@@ -536,10 +536,10 @@ pub fn grid(s: bloodfold.Sol<Week>, who: i64, for_teacher: bool) -> str {
 /// (the default) stalls here around -140soft: with many equal-cost lessons it keeps accepting
 /// moves that undo small gains, such as a class leaving its homeroom. Annealing from a
 /// temperature of one soft point settles them (about -20soft in 20 seconds).
-pub fn phases() -> Vec<bloodfold.Phase> {
+pub fn phases() -> Vec<plasma.Phase> {
     [
-        .Construction(bloodfold.Construction {}),
-        .LocalSearch(bloodfold.LocalSearch { acceptor: .SimulatedAnnealing(bloodfold.Score.hard_soft(0, 1)) }),
+        .Construction(plasma.Construction {}),
+        .LocalSearch(plasma.LocalSearch { acceptor: .SimulatedAnnealing(plasma.Score.hard_soft(0, 1)) }),
     ]
 }
 
@@ -559,8 +559,8 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     print_line("${w.subject.len()} lessons, ${w.group_name.len()} classes, ${w.teacher_name.len()} teachers, ${w.room_name.len()} rooms, ${w.ts_day.len()} periods")
     let m = model(w)
     let s = initial(m, move w)
-    let cfg = bloodfold.SolverConfig<Week> { term: bloodfold.Termination.spent_seconds(secs), phases: phases() }
-    let r = bloodfold.solve(move m, move s, constraints(), cfg)
+    let cfg = plasma.SolverConfig<Week> { term: plasma.Termination.spent_seconds(secs), phases: phases() }
+    let r = plasma.solve(move m, move s, constraints(), cfg)
     print_line("score ${r.score.to_text()} after ${r.stats.spent_ms} ms (${r.stats.moves} moves)")
     for c in r.calc.cons {
         if c.count > 0 { print_line("  ${c.name}: ${c.total.to_text()} (${c.count})") }

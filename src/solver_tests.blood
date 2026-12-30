@@ -1,4 +1,4 @@
-namespace bloodfold.solver_tests
+namespace plasma.solver_tests
 
 // N-Queens: queen i stands in column i; the planning variable is its row.
 pub struct Queens { n: u64 }
@@ -7,15 +7,15 @@ const QUEEN: u32 = 0
 const ROW: u32 = 1
 const V_ROW: u32 = 0
 
-fn queens_model(n: u64) -> bloodfold.Model<Queens> {
-    let m = bloodfold.Model.new<Queens>()
+fn queens_model(n: u64) -> plasma.Model<Queens> {
+    let m = plasma.Model.new<Queens>()
     let _ = m.entity("Queen", n)
     let _ = m.fact("Row", n)
     let _ = m.var("row", QUEEN, ROW)
     m
 }
 
-fn conflicts(s: bloodfold.Sol<Queens>) -> bloodfold.Score {
+fn conflicts(s: plasma.Sol<Queens>) -> plasma.Score {
     let n = s.facts.n.to_i64()
     let bad: i64 = 0
     for a in 0..n {
@@ -27,56 +27,56 @@ fn conflicts(s: bloodfold.Sol<Queens>) -> bloodfold.Score {
             if ra == rb || ra - rb == a - b || ra - rb == b - a { bad += 1 }
         }
     }
-    bloodfold.Score.simple(0 - bad)
+    plasma.Score.simple(0 - bad)
 }
 
-pub fn solve_queens(n: u64, move phases: Vec<bloodfold.Phase>, env: bloodfold.EnvMode) -> bloodfold.Solved<Queens, bloodfold.EasyCalc<Queens>> {
+pub fn solve_queens(n: u64, move phases: Vec<plasma.Phase>, env: plasma.EnvMode) -> plasma.Solved<Queens, plasma.EasyCalc<Queens>> {
     let m = queens_model(n)
-    let s = bloodfold.Sol.new(m, Queens { n })
-    let cfg = bloodfold.SolverConfig<Queens> {
+    let s = plasma.Sol.new(m, Queens { n })
+    let cfg = plasma.SolverConfig<Queens> {
         phases,
-        term: bloodfold.Termination { best_score: .Some(bloodfold.Score.simple(0)), steps: 20000 },
+        term: plasma.Termination { best_score: .Some(plasma.Score.simple(0)), steps: 20000 },
         seed: 7,
         env,
     }
-    bloodfold.solve(move m, move s, bloodfold.EasyCalc.new(conflicts), cfg)
+    plasma.solve(move m, move s, plasma.EasyCalc.new(conflicts), cfg)
 }
 
 test "default phases solve 8 queens" {
     let r = solve_queens(8, [], .Reproducible)
-    assert r.score == bloodfold.Score.simple(0)
+    assert r.score == plasma.Score.simple(0)
     assert r.sol.init_score(r.model) == 0
 }
 
 test "full assert finds no corruption" {
     let r = solve_queens(7, [], .FullAssert)
     assert r.stats.corruptions == 0
-    assert r.score == bloodfold.Score.simple(0)
+    assert r.score == plasma.Score.simple(0)
 }
 
 test "every acceptor solves 8 queens" {
-    let acceptors: Vec<bloodfold.Acceptor> = [
+    let acceptors: Vec<plasma.Acceptor> = [
         .HillClimbing,
         .LateAcceptance(50),
         .DiversifiedLateAcceptance(5),
-        .SimulatedAnnealing(bloodfold.Score.simple(2)),
-        bloodfold.Acceptor.tabu(3),
+        .SimulatedAnnealing(plasma.Score.simple(2)),
+        plasma.Acceptor.tabu(3),
         // The water reaches zero after 1 / ratio steps, and from then on only improving moves pass.
         .GreatDeluge(0.0005),
         .StepCountingHillClimbing(20),
     ]
     for a in acceptors {
         let limit: u64 = if a is .Tabu { .. } { 100 } else { 1 }
-        let phases: Vec<bloodfold.Phase> = [
-            .Construction(bloodfold.Construction {}),
-            .LocalSearch(bloodfold.LocalSearch {
+        let phases: Vec<plasma.Phase> = [
+            .Construction(plasma.Construction {}),
+            .LocalSearch(plasma.LocalSearch {
                 acceptor: a,
                 accepted_count_limit: limit,
-                selectors: [bloodfold.Selector.change(), bloodfold.Selector.swap()],
+                selectors: [plasma.Selector.change(), plasma.Selector.swap()],
             }),
         ]
         let r = solve_queens(8, move phases, .Reproducible)
-        assert r.score == bloodfold.Score.simple(0)
+        assert r.score == plasma.Score.simple(0)
     }
 }
 
@@ -88,12 +88,12 @@ test "same seed, same result" {
 }
 
 test "construction heuristics initialize" {
-    let kinds: Vec<bloodfold.ConstructionKind> = [
+    let kinds: Vec<plasma.ConstructionKind> = [
         .FirstFit, .FirstFitDecreasing, .WeakestFit, .StrongestFitDecreasing,
         .AllocateToValueFromQueue, .CheapestInsertion,
     ]
     for k in kinds {
-        let phases: Vec<bloodfold.Phase> = [.Construction(bloodfold.Construction { kind: k })]
+        let phases: Vec<plasma.Phase> = [.Construction(plasma.Construction { kind: k })]
         let r = solve_queens(6, move phases, .Reproducible)
         assert r.sol.init_score(r.model) == 0
         assert r.score.is_initialized()
@@ -101,39 +101,39 @@ test "construction heuristics initialize" {
 }
 
 test "exhaustive search finds the optimum" {
-    let phases: Vec<bloodfold.Phase> = [.Exhaustive(bloodfold.Exhaustive {})]
+    let phases: Vec<plasma.Phase> = [.Exhaustive(plasma.Exhaustive {})]
     let r = solve_queens(5, move phases, .Reproducible)
-    assert r.score == bloodfold.Score.simple(0)
-    let bf: Vec<bloodfold.Phase> = [.Exhaustive(bloodfold.Exhaustive { kind: .BruteForce })]
+    assert r.score == plasma.Score.simple(0)
+    let bf: Vec<plasma.Phase> = [.Exhaustive(plasma.Exhaustive { kind: .BruteForce })]
     let r2 = solve_queens(4, move bf, .Reproducible)
-    assert r2.score == bloodfold.Score.simple(0)
+    assert r2.score == plasma.Score.simple(0)
     // Queens only penalizes, so pruning on the partial score is sound.
-    let od: Vec<bloodfold.Phase> = [.Exhaustive(bloodfold.Exhaustive { trend: .OnlyDown })]
+    let od: Vec<plasma.Phase> = [.Exhaustive(plasma.Exhaustive { trend: .OnlyDown })]
     let r3 = solve_queens(6, move od, .Reproducible)
-    assert r3.score == bloodfold.Score.simple(0)
+    assert r3.score == plasma.Score.simple(0)
 }
 
 test "pinned entities stay put" {
     let m = queens_model(8)
-    let s = bloodfold.Sol.new(m, Queens { n: 8 })
+    let s = plasma.Sol.new(m, Queens { n: 8 })
     s.assign(V_ROW, 0, 3)
     s.pin(QUEEN, 0, true)
-    let cfg = bloodfold.SolverConfig<Queens> {
-        term: bloodfold.Termination { best_score: .Some(bloodfold.Score.simple(0)), steps: 20000 },
+    let cfg = plasma.SolverConfig<Queens> {
+        term: plasma.Termination { best_score: .Some(plasma.Score.simple(0)), steps: 20000 },
     }
-    let r = bloodfold.solve(move m, move s, bloodfold.EasyCalc.new(conflicts), cfg)
+    let r = plasma.solve(move m, move s, plasma.EasyCalc.new(conflicts), cfg)
     assert r.sol.val(V_ROW, 0) == 3
-    assert r.score == bloodfold.Score.simple(0)
+    assert r.score == plasma.Score.simple(0)
 }
 
-fn solve_size(n: u64) -> bloodfold.Score {
+fn solve_size(n: u64) -> plasma.Score {
     let m = queens_model(n)
-    let s = bloodfold.Sol.new(m, Queens { n })
-    let cfg = bloodfold.SolverConfig<Queens> {
-        term: bloodfold.Termination { best_score: .Some(bloodfold.Score.simple(0)), steps: 50000 },
+    let s = plasma.Sol.new(m, Queens { n })
+    let cfg = plasma.SolverConfig<Queens> {
+        term: plasma.Termination { best_score: .Some(plasma.Score.simple(0)), steps: 50000 },
         seed: n,
     }
-    bloodfold.solve(move m, move s, bloodfold.EasyCalc.new(conflicts), cfg).score
+    plasma.solve(move m, move s, plasma.EasyCalc.new(conflicts), cfg).score
 }
 
 test "solve many problems in parallel" {
@@ -142,59 +142,59 @@ test "solve many problems in parallel" {
         let scores = std.tasks.par_map(sizes) { n => solve_size(n) }
         assert scores.len() == 4
         for sc in scores {
-            assert sc == bloodfold.Score.simple(0)
+            assert sc == plasma.Score.simple(0)
         }
     }
 }
 
 test "diminished returns ends a long local search" {
     let m = queens_model(12)
-    let s = bloodfold.Sol.new(m, Queens { n: 12 })
-    let cfg = bloodfold.SolverConfig<Queens> {
+    let s = plasma.Sol.new(m, Queens { n: 12 })
+    let cfg = plasma.SolverConfig<Queens> {
         // Without the diminished-returns limit this would run for 60 seconds.
-        term: bloodfold.Termination { spent_ms: 60000, diminished_window_ms: 200, diminished_min_ratio: 0.5 },
+        term: plasma.Termination { spent_ms: 60000, diminished_window_ms: 200, diminished_min_ratio: 0.5 },
         env: .PhaseAssert,
     }
-    let r = bloodfold.solve(move m, move s, bloodfold.EasyCalc.new(conflicts), cfg)
+    let r = plasma.solve(move m, move s, plasma.EasyCalc.new(conflicts), cfg)
     assert r.stats.spent_ms < 30000
     assert r.stats.corruptions == 0
 }
 
-fn build_queens(i: u64) -> (bloodfold.Model<Queens>, bloodfold.Sol<Queens>) {
+fn build_queens(i: u64) -> (plasma.Model<Queens>, plasma.Sol<Queens>) {
     let n = 8 + i * 2
     let m = queens_model(n)
-    let s = bloodfold.Sol.new(m, Queens { n })
+    let s = plasma.Sol.new(m, Queens { n })
     (m, s)
 }
 
 test "benchmark two configurations" {
-    let t = bloodfold.Termination { steps: 500 }
-    let cfgs: Vec<bloodfold.SolverConfig<Queens>> = [
-        bloodfold.SolverConfig<Queens> { term: t },
-        bloodfold.SolverConfig<Queens> {
+    let t = plasma.Termination { steps: 500 }
+    let cfgs: Vec<plasma.SolverConfig<Queens>> = [
+        plasma.SolverConfig<Queens> { term: t },
+        plasma.SolverConfig<Queens> {
             term: t,
             phases: [
-                .Construction(bloodfold.Construction {}),
-                .LocalSearch(bloodfold.LocalSearch { acceptor: bloodfold.Acceptor.tabu(5), accepted_count_limit: 50 }),
+                .Construction(plasma.Construction {}),
+                .LocalSearch(plasma.LocalSearch { acceptor: plasma.Acceptor.tabu(5), accepted_count_limit: 50 }),
             ],
         },
     ]
-    let runs = bloodfold.benchmark(["late acceptance", "tabu"], cfgs, 2, build_queens, queens_calc)
+    let runs = plasma.benchmark(["late acceptance", "tabu"], cfgs, 2, build_queens, queens_calc)
     assert runs.len() == 4
-    let report = bloodfold.bench_report(runs)
+    let report = plasma.bench_report(runs)
     assert report.contains("late acceptance")
     assert report.contains("tabu")
 }
 
-fn queens_calc() -> bloodfold.EasyCalc<Queens> { bloodfold.EasyCalc.new(conflicts) }
+fn queens_calc() -> plasma.EasyCalc<Queens> { plasma.EasyCalc.new(conflicts) }
 
 /// Solves 40 queens for up to a minute unless `stop` is cancelled; returns (spent ms, score ok).
 fn stoppable_queens(stop: std.tasks.CancelSource) -> (u64, bool) {
     let m = queens_model(40)
-    let s = bloodfold.Sol.new(m, Queens { n: 40 })
+    let s = plasma.Sol.new(m, Queens { n: 40 })
     // An unreachable score so only the time limit or the stop ends the run.
-    let cfg = bloodfold.SolverConfig<Queens> { term: bloodfold.Termination { spent_ms: 60000, best_score: .Some(bloodfold.Score.simple(1)) } }
-    let r = bloodfold.solve_stoppable(move m, move s, bloodfold.EasyCalc.new(conflicts), cfg, stop)
+    let cfg = plasma.SolverConfig<Queens> { term: plasma.Termination { spent_ms: 60000, best_score: .Some(plasma.Score.simple(1)) } }
+    let r = plasma.solve_stoppable(move m, move s, plasma.EasyCalc.new(conflicts), cfg, stop)
     (r.stats.spent_ms, r.score == r.stats.best && r.score.is_initialized())
 }
 

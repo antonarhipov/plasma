@@ -1,4 +1,4 @@
-namespace bloodfold
+namespace plasma
 
 /// A change to the problem while it is being solved (Timefold's `ProblemChange`), as plain data
 /// so another task can send it. The solver applies queued changes between steps to its best

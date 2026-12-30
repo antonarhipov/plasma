@@ -1,10 +1,10 @@
-namespace bloodfold.domain_tests
+namespace plasma.domain_tests
 
-@derive(bloodfold.Domain)
+@derive(plasma.Domain)
 pub struct Roster {
-    @bloodfold.Domain(fact: "Timeslot") ts_start: Vec<i64>,
-    @bloodfold.Domain(fact: "Room") rooms: u64,
-    @bloodfold.Domain(entity: "Lesson", vars: "timeslot:Timeslot room?:Room") teacher: Vec<i64>,
+    @plasma.Domain(fact: "Timeslot") ts_start: Vec<i64>,
+    @plasma.Domain(fact: "Room") rooms: u64,
+    @plasma.Domain(entity: "Lesson", vars: "timeslot:Timeslot room?:Room") teacher: Vec<i64>,
     group: Vec<i64>,
 }
 
