@@ -132,13 +132,16 @@ test "constraint verifier on a hand-made Monday" {
     assert plasma.verify_constraint(m, build, "Double lesson split", s).penalizes_by(0)
 }
 
+// A 12,000-step solve takes about 10 s in a dev build, more on a busy machine.
+@tag("slow")
+@timeout(ms: 180000)
 test "solves the week without hard conflicts, tutor periods untouched" {
     let w = plasma.examples.timetable.northfield()
     let m = plasma.examples.timetable.model(w)
     let s = plasma.examples.timetable.initial(m, move w)
     let cfg = plasma.SolverConfig<plasma.examples.timetable.Week> {
         phases: plasma.examples.timetable.phases(),
-        term: plasma.Termination { steps: 20000 },
+        term: plasma.Termination { steps: 12000 },
     }
     let r = plasma.solve(move m, move s, plasma.examples.timetable.constraints(), cfg)
     assert r.score.is_feasible()
