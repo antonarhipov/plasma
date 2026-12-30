@@ -62,3 +62,55 @@ java -cp target/classes:$(cat cp.txt) bench.VrpBench 0 score < routes.txt      #
 java -cp target/classes:$(cat cp.txt) bench.VrpBench 10 dump 1 > tf.txt        # Timefold
 blood run --release bloodfold.bench.vrp.main -- score < tf.txt                # bloodfold scores them
 ```
+
+## Employee scheduling (nullable variable, group-by, consecutive runs, exists)
+
+30 employees, 14 days, 84 shifts, SplitMix64 data seed 1 (identical data, checked by a skills
+checksum of 193 and a shift-skill checksum of 139), the same eleven constraints
+(`examples/employees.blood`, `bench/java/src/main/java/bench/EmployeeBench.java`). The Java side
+uses `forEachIncludingUnassigned`, `Joiners.overlapping`, `ifExists`,
+`ConstraintCollectors.toConsecutiveSequences` and a two-stage `groupBy` for the load-balance
+term (bloodfold's `n * sum(x^2) - (sum x)^2`; Timefold's own `loadBalance` reports a square root).
+
+**Score parity:** Timefold scores bloodfold's best roster (seed 1) as `0hard/0medium/-134soft`,
+the score bloodfold reports.
+
+**Every constraint, random assignments:** `bench.employees.main random K` and
+`bench.vrp.main random K` print a random assignment (a quarter of the shifts unassigned; all
+visits on three vehicles) and bloodfold's score; every one of the 15 constraints is non-zero.
+Timefold scores all ten (K = 1 to 5 for each problem) identically:
+
+| K | employees (both) | VRP (both) |
+|---|---|---|
+| 1 | -15408hard/-22medium/-205soft | -135341hard/-6645soft |
+| 2 | -13131hard/-23medium/-217soft | -132018hard/-6035soft |
+| 3 | -16268hard/-17medium/-407soft | -141118hard/-6584soft |
+| 4 | -13252hard/-17medium/-129soft | -124332hard/-6282soft |
+| 5 | -17101hard/-16medium/-337soft | -123994hard/-6093soft |
+
+**Search, default phases, data seeds 2 to 4, 10 s:**
+
+| seed | bloodfold best | bloodfold moves/s | Timefold best | Timefold moves/s |
+|---|---|---|---|---|
+| 2 | 0hard/0medium/-113soft | 277,831 | 0hard/0medium/-113soft | 76,544 |
+| 3 | 0hard/0medium/-71soft | 283,759 | 0hard/0medium/-71soft | 78,367 |
+| 4 | 0hard/0medium/-131soft | 283,025 | 0hard/0medium/-131soft | 76,696 |
+
+**Same non-default configuration on both sides:** Timefold's documented tabu search (entity
+tabu size 7, accepted count limit 1000, change and swap moves in `ORIGINAL` selection order),
+`... 10 - K tabu` on both:
+
+| seed | bloodfold best | bloodfold moves/s | Timefold best | Timefold moves/s |
+|---|---|---|---|---|
+| 1 | 0hard/0medium/-139soft | 491,975 | 0hard/0medium/-139soft | 177,771 |
+| 2 | 0hard/0medium/-115soft | 473,567 | 0hard/0medium/-115soft | 166,793 |
+| 3 | 0hard/0medium/-72soft | 485,936 | 0hard/0medium/-72soft | 181,556 |
+
+```
+blood run --release bloodfold.bench.employees.main -- 10 dump 1 > roster.txt
+java -cp target/classes:$(cat cp.txt) bench.EmployeeBench 0 score < roster.txt
+blood run --release bloodfold.bench.employees.main -- random 3 > r.txt
+java -cp target/classes:$(cat cp.txt) bench.EmployeeBench 0 score < r.txt
+blood run --release bloodfold.bench.employees.main -- 10 - 1 tabu
+java -cp target/classes:$(cat cp.txt) bench.EmployeeBench 10 - 1 tabu
+```

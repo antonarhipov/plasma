@@ -52,6 +52,16 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
   (`penalizes_by`, `rewards_with`, `matches_times`). In Timefold 2.x score analysis is an
   Enterprise feature; here it is part of the core.
 
+## Cross-checked against Timefold 2.9.0
+
+Three problems with identical generated data on both sides (`docs/benchmarks.md`): school
+timetabling (basic variables, joins), vehicle routing (list variable, cascading shadow) and
+employee scheduling (nullable variable, group-by, consecutive runs, exists, load balance).
+Each solver scores the other's solutions identically, and Timefold scores ten random
+assignments that violate every constraint exactly as bloodfold does. Under the same tabu search
+configuration (entity tabu, accepted count limit, ORIGINAL selection order) both reach the same
+best scores on employee scheduling.
+
 ## Different by design
 
 - Objects are indices, not Java objects; facts live in a user type `S`, variable values in

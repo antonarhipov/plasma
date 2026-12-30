@@ -1,0 +1,203 @@
+package bench;
+
+import ai.timefold.solver.core.api.domain.common.PlanningId;
+import ai.timefold.solver.core.api.domain.entity.PlanningEntity;
+import ai.timefold.solver.core.api.domain.solution.PlanningEntityCollectionProperty;
+import ai.timefold.solver.core.api.domain.solution.PlanningScore;
+import ai.timefold.solver.core.api.domain.solution.PlanningSolution;
+import ai.timefold.solver.core.api.domain.solution.ProblemFactCollectionProperty;
+import ai.timefold.solver.core.api.domain.valuerange.ValueRangeProvider;
+import ai.timefold.solver.core.api.domain.variable.PlanningVariable;
+import ai.timefold.solver.core.api.score.HardMediumSoftScore;
+import ai.timefold.solver.core.api.score.stream.Constraint;
+import ai.timefold.solver.core.api.score.stream.ConstraintCollectors;
+import ai.timefold.solver.core.api.score.stream.ConstraintFactory;
+import ai.timefold.solver.core.api.score.stream.ConstraintProvider;
+import ai.timefold.solver.core.api.score.stream.Joiners;
+import ai.timefold.solver.core.api.solver.SolutionManager;
+import ai.timefold.solver.core.api.solver.SolverFactory;
+import ai.timefold.solver.core.config.solver.SolverConfig;
+import ai.timefold.solver.core.config.solver.termination.TerminationConfig;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Same generator (SplitMix64) and constraints as bloodfold's examples/employees.blood. */
+public class EmployeeBench {
+
+    public record Employee(@PlanningId int id, int skills) {}
+    public record Unavailable(int employee, int day) {}
+    public record Preference(int employee, int day, int kind) {}
+
+    @PlanningEntity
+    public static class Shift {
+        @PlanningId public int id;
+        public int day, start, end, skill;
+        @PlanningVariable(allowsUnassigned = true) public Employee employee;
+        public Shift() {}
+        Shift(int id, int day, int start, int end, int skill) { this.id = id; this.day = day; this.start = start; this.end = end; this.skill = skill; }
+        public Employee getEmployee() { return employee; }
+        public void setEmployee(Employee e) { employee = e; }
+        int emp() { return employee.id(); }
+    }
+
+    @PlanningSolution
+    public static class Roster {
+        @ProblemFactCollectionProperty @ValueRangeProvider public List<Employee> employees;
+        @ProblemFactCollectionProperty public List<Unavailable> unavailable;
+        @ProblemFactCollectionProperty public List<Preference> preferences;
+        @PlanningEntityCollectionProperty public List<Shift> shifts;
+        @PlanningScore public HardMediumSoftScore score;
+        public Roster() {}
+    }
+
+    record EmpDay(int emp, int day) {}
+
+    public static class Constraints implements ConstraintProvider {
+        @Override
+        public Constraint[] defineConstraints(ConstraintFactory f) {
+            var hard = HardMediumSoftScore.ONE_HARD;
+            var soft = HardMediumSoftScore.ONE_SOFT;
+            return new Constraint[] {
+                f.forEach(Shift.class).filter(s -> (s.employee.skills() & (1 << s.skill)) == 0)
+                    .penalize(hard).asConstraint("Missing required skill"),
+                f.forEachUniquePair(Shift.class, Joiners.equal(Shift::emp),
+                        Joiners.overlapping(s -> s.start, s -> s.end))
+                    .penalize(hard, (a, b) -> Math.min(a.end, b.end) - Math.max(a.start, b.start))
+                    .asConstraint("Overlapping shifts"),
+                f.forEach(Shift.class).join(Shift.class, Joiners.equal(Shift::emp),
+                        Joiners.filtering((a, b) -> b.start - a.end >= 0 && b.start - a.end < 600))
+                    .penalize(hard, (a, b) -> 600 - (b.start - a.end))
+                    .asConstraint("At least 10 hours between shifts"),
+                f.forEach(Shift.class).groupBy(Shift::emp, s -> s.day, ConstraintCollectors.count())
+                    .filter((e, d, c) -> c > 1)
+                    .penalize(hard, (e, d, c) -> c - 1).asConstraint("One shift per day"),
+                f.forEach(Shift.class).ifExists(Unavailable.class,
+                        Joiners.equal(Shift::emp, Unavailable::employee), Joiners.equal(s -> s.day, Unavailable::day))
+                    .penalize(hard).asConstraint("Unavailable employee"),
+                f.forEachIncludingUnassigned(Shift.class).filter(s -> s.employee == null)
+                    .penalize(HardMediumSoftScore.ONE_MEDIUM).asConstraint("Unassigned shift"),
+                f.forEach(Shift.class).join(Preference.class,
+                        Joiners.equal(Shift::emp, Preference::employee), Joiners.equal(s -> s.day, Preference::day))
+                    .filter((s, p) -> p.kind() > 0)
+                    .reward(soft).asConstraint("Desired day"),
+                f.forEach(Shift.class).join(Preference.class,
+                        Joiners.equal(Shift::emp, Preference::employee), Joiners.equal(s -> s.day, Preference::day))
+                    .filter((s, p) -> p.kind() < 0)
+                    .penalize(soft).asConstraint("Undesired day"),
+                // Runs over distinct working days per employee.
+                f.forEach(Shift.class).map(s -> new EmpDay(s.emp(), s.day)).distinct()
+                    .groupBy(EmpDay::emp, ConstraintCollectors.toConsecutiveSequences(EmpDay::day))
+                    .flattenLast(c -> c.getConsecutiveSequences())
+                    .filter((e, seq) -> seq.getCount() > 3)
+                    .penalize(soft, (e, seq) -> seq.getCount() - 3).asConstraint("Long consecutive runs"),
+                f.forEach(Shift.class).map(s -> new EmpDay(s.emp(), s.day)).distinct()
+                    .groupBy(EmpDay::emp, ConstraintCollectors.count())
+                    .filter((e, c) -> c > 3)
+                    .penalize(soft, (e, c) -> c - 3).asConstraint("More than three working days"),
+                // n * sum(x^2) - (sum x)^2 over per-employee shift counts (bloodfold's load balance).
+                f.forEach(Shift.class).groupBy(Shift::emp, ConstraintCollectors.count())
+                    .groupBy(ConstraintCollectors.sum((Integer e, Long c) -> c * c),
+                             ConstraintCollectors.sum((Integer e, Long c) -> c),
+                             ConstraintCollectors.countBi())
+                    .penalize(soft, (sq, sum, n) -> n * sq - sum * sum).asConstraint("Balance shifts"),
+            };
+        }
+    }
+
+    // SplitMix64, as std.rand in Blood.
+    static long state;
+    static long next() {
+        state += 0x9E3779B97F4A7C15L;
+        long z = state;
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
+    }
+    static int below(long n) {
+        long skip = Long.remainderUnsigned(-n, n);
+        long x = next();
+        while (Long.compareUnsigned(x, skip) < 0) x = next();
+        return (int) Long.remainderUnsigned(x, n);
+    }
+
+    static Roster generate(int employees, int days, long seed) {
+        state = seed;
+        Roster r = new Roster();
+        r.employees = new ArrayList<>();
+        for (int e = 0; e < employees; e++) {
+            int a = below(4), b = below(4);
+            r.employees.add(new Employee(e, Math.max(1, (1 << a) | (1 << b))));
+        }
+        r.shifts = new ArrayList<>();
+        for (int d = 0; d < days; d++) {
+            int base = d * 1440;
+            for (int k = 0; k < 6; k++) {
+                int slot = k / 2;
+                r.shifts.add(new Shift(r.shifts.size(), d, base + 6 * 60 + slot * 8 * 60, base + 14 * 60 + slot * 8 * 60, below(4)));
+            }
+        }
+        r.unavailable = new ArrayList<>();
+        r.preferences = new ArrayList<>();
+        for (int e = 0; e < employees; e++) {
+            if (below(3) == 0) r.unavailable.add(new Unavailable(e, below(days)));
+            int day = below(days);
+            r.preferences.add(new Preference(e, day, below(2) == 0 ? 1 : -1));
+        }
+        return r;
+    }
+
+    static SolverConfig config() {
+        return new SolverConfig().withSolutionClass(Roster.class).withEntityClasses(Shift.class)
+                .withConstraintProviderClass(Constraints.class);
+    }
+
+    public static void main(String[] args) {
+        long secs = args.length > 0 ? Long.parseLong(args[0]) : 10;
+        long seed = args.length > 2 ? Long.parseLong(args[2]) : 1;
+        Roster problem = generate(30, 14, seed);
+        System.out.println("skills checksum " + problem.employees.stream().mapToInt(Employee::skills).sum()
+                + ", shift skill checksum " + problem.shifts.stream().mapToInt(s -> s.skill).sum());
+        if (args.length > 1 && args[1].equals("score")) {
+            // Score an assignment read from stdin ("S shift employee" lines, -1 unassigned).
+            var in = new java.util.Scanner(System.in);
+            while (in.hasNextLine()) {
+                String[] p = in.nextLine().trim().split(" ");
+                if (p.length == 3 && p[0].equals("S")) {
+                    int e = Integer.parseInt(p[2]);
+                    problem.shifts.get(Integer.parseInt(p[1])).employee = e < 0 ? null : problem.employees.get(e);
+                }
+            }
+            var sm = SolutionManager.create(SolverFactory.<Roster>create(config()));
+            System.out.println("timefold score " + sm.update(problem));
+            return;
+        }
+        SolverConfig cfg = config().withTerminationConfig(new TerminationConfig().withSecondsSpentLimit(secs));
+        if (args.length > 3 && args[3].equals("tabu")) {
+            // Timefold's documented tabu search: entity tabu 7, 1000 accepted moves per step,
+            // change and swap moves in ORIGINAL order.
+            var change = new ai.timefold.solver.core.config.heuristic.selector.move.generic.ChangeMoveSelectorConfig();
+            change.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+            var swap = new ai.timefold.solver.core.config.heuristic.selector.move.generic.SwapMoveSelectorConfig();
+            swap.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+            var union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(change, swap);
+            union.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig();
+            ls.setMoveSelectorConfig(union);
+            ls.setAcceptorConfig(new ai.timefold.solver.core.config.localsearch.decider.acceptor.LocalSearchAcceptorConfig().withEntityTabuSize(7));
+            var forager = new ai.timefold.solver.core.config.localsearch.decider.forager.LocalSearchForagerConfig();
+            forager.setAcceptedCountLimit(1000);
+            ls.setForagerConfig(forager);
+            cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
+        }
+        var solver = SolverFactory.<Roster>create(cfg).buildSolver();
+        long t0 = System.nanoTime();
+        Roster best = solver.solve(problem);
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        System.out.println("score " + best.score);
+        System.out.println("spent " + ms + " ms");
+        if (args.length > 1 && args[1].equals("dump")) {
+            for (Shift s : best.shifts) System.out.println("S " + s.id + " " + (s.employee == null ? -1 : s.employee.id()));
+        }
+    }
+}
