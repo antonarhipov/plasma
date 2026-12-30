@@ -49,6 +49,7 @@ public class EmployeeBench {
         public Employee getEmployee() { return employee; }
         public void setEmployee(Employee e) { employee = e; }
         int emp() { return employee.id(); }
+        @Override public String toString() { return "S" + id; }
     }
 
     @PlanningSolution
@@ -279,13 +280,20 @@ public class EmployeeBench {
             union.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
             var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig().withMoveSelectorConfig(union)
                     .withAcceptorConfig(new ai.timefold.solver.core.config.localsearch.decider.acceptor.LocalSearchAcceptorConfig()
-                            .withAcceptorTypeList(List.of(type)))
+                            .withAcceptorTypeList(List.of(type))
+                            .withSimulatedAnnealingStartingTemperature(type.name().equals("SIMULATED_ANNEALING") ? "0hard/0medium/20soft" : null))
                     .withForagerConfig(new ai.timefold.solver.core.config.localsearch.decider.forager.LocalSearchForagerConfig()
                             .withAcceptedCountLimit(Integer.MAX_VALUE));
             if (args.length > 8) ls.setTerminationConfig(new TerminationConfig().withUnimprovedStepCountLimit(Integer.parseInt(args[8])));
             else if (args.length > 6) ls.setTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
             cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
             cfg.setEnablePreviewFeatureSet(java.util.Set.of(ai.timefold.solver.core.config.solver.PreviewFeature.DIVERSIFIED_LATE_ACCEPTANCE));
+        }
+        if (args.length > 3 && args[3].equals("ls")) {
+            // Default local search, step limited.
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig()
+                    .withTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
+            cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
         }
         if (args.length > 3 && args[3].equals("rr")) {
             // Ruin and recreate only (default 5 to 20 entities), default late acceptance.

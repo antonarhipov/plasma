@@ -87,6 +87,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
         else if ch_arg == "acc:DIVERSIFIED_LATE_ACCEPTANCE" { .DiversifiedLateAcceptance(5) }
         else if ch_arg == "acc:GREAT_DELUGE" { .GreatDeluge(0.00000005) }
         else if ch_arg == "acc:STEP_COUNTING_HILL_CLIMBING" { .StepCountingHillClimbing(400) }
+        else if ch_arg == "acc:SIMULATED_ANNEALING" { .SimulatedAnnealing(bloodfold.Score.hard_medium_soft(0, 0, 20)) }
         else { .LateAcceptance(400) }
     let pillar = ch_arg == "tabu-pillar"
     let tabu = ch_arg == "tabu" || pillar

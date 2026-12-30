@@ -1,0 +1,21 @@
+namespace bloodfold.jrandom_tests
+
+// Expected values printed by java.util.SplittableRandom on JDK 25.
+fn draws(seed: i64) -> str {
+    let b = bloodfold.JRandom.new(seed)
+    let f = b.split()
+    let c = b.split()
+    let out = "${b.next_long()} ${f.next_long()} ${c.next_long()} |"
+    let s = b.split()
+    let s2 = s.split()
+    let bounds: Vec<u64> = [1, 2, 3, 7, 8, 100, 1000003, 1073741824, 2147483647]
+    for x in bounds { out = "$out ${s2.next_int_below(x)}" }
+    let l = 1099511627776
+    "$out | ${s.next_double()} ${s.next_int()} ${s.next_long_below(5)} ${s.next_long_below(l)} ${s.next_int_between(3, 10)} ${2 + s.next_long_below(1000000005)}"
+}
+
+test "split, long, int and bounded draws match Java's SplittableRandom" {
+    assert draws(0) == "1961750202426094747 1750893463095773485 -3696125781861132782 | 0 0 2 4 7 51 312577 352531059 916006843 | 0.5500555261964273 -712939946 4 290566491441 6 722790783"
+    assert draws(1) == "8195237237126968761 -4245191155223006023 6265192909468510530 | 0 0 1 3 5 97 408313 25681594 948544986 | 0.8997699224808204 1039975173 2 119168715458 9 74861404"
+    assert draws(-5) == "-5808660851801104086 8759441031485895514 -2676591115090688933 | 0 0 2 0 6 71 665977 800936185 1203671549 | 0.7390971895999142 123909993 3 361348583543 4 341131918"
+}

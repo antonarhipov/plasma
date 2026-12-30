@@ -129,6 +129,8 @@ pub struct Run<S> {
     best_vars: Vec<Vec<i64>>,
     best_lists: Vec<Vec<Vec<i64>>>,
     rng: std.rand.Rng,
+    /// Timefold's seeded streams: tie breaks and simulated annealing draw from its acceptor stream.
+    rs: RandomSource,
     env: EnvMode,
     corruptions: u64,
     note: str,
@@ -182,6 +184,9 @@ fn Run.step_done<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, d: Director
 /// A construction step: like Timefold, the working solution becomes the best solution at
 /// every step (a more complete assignment may score worse than a partial one).
 fn Run.construction_step<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, d: Director<S, C>, score: Score) {
+    // A construction step draws nothing, but it re-splits the streams as Timefold's does.
+    r.rs.step_started()
+    r.rs.step_ended()
     r.p.steps += 1
     p.steps += 1
     p.best = score
@@ -255,6 +260,7 @@ fn run_solver<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move c
         best_vars: d.sol.vars.clone(),
         best_lists: d.sol.lists.clone(),
         rng: std.rand.seeded(cfg.seed),
+        rs: RandomSource.seeded(cfg.seed.to_i64()),
         env: cfg.env,
         corruptions: 0,
         note: "",
@@ -628,8 +634,10 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
     let max_selected: u64 = if limit > std.u64.MAX / 100 { std.u64.MAX } else { std.num.max(limit * 100, 10000) }
     while !phase_done(mut r, term, mut p, d.score_calc_count) {
         let gradient = std.num.max(term.gradient(p, now(), d.score_calc_count), r.term.gradient(r.p, now(), d.score_calc_count))
+        r.rs.step_started()
         let winner: Option<(Move, Score)> = .None
-        let ties: u64 = 0
+        // Moves tied with the winner, in evaluation order, as Timefold's finalist podium.
+        let finalists: Vec<Move> = []
         let accepted: u64 = 0
         let selected: u64 = 0
         let nb = if ordered { Neighbourhood.build(d, mv, sels, ls.order, mut r.rng) } else { Neighbourhood.empty() }
@@ -652,21 +660,16 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
             p.moves += 1
             if r.env == .FullAssert { check_score(mut r, mut d, "after move ${m.to_text()}") }
             let _ = d.do_move(undo)
-            if acc.accept(d, m, undo, s, step_score, r.best, gradient, mut r.rng) {
+            if acc.accept(d, m, undo, s, step_score, r.best, gradient, mut r.rs.acceptor) {
                 accepted += 1
-                let take = if winner is .Some(w) {
-                    if s.better_than(w.1) {
-                        ties = 1
-                        true
-                    } else if s == w.1 {
-                        ties += 1
-                        r.rng.below(ties) == 0
-                    } else { false }
-                } else {
-                    ties = 1
-                    true
+                let take = if winner is .Some(w) { s.better_than(w.1) } else { true }
+                if take {
+                    winner = .Some((m.clone(), s))
+                    finalists.clear()
+                    finalists.push(m.clone())
+                } else if winner is .Some(w) {
+                    if s == w.1 { finalists.push(m.clone()) }
                 }
-                if take { winner = .Some((m.clone(), s)) }
                 let early = match ls.pick_early {
                     .Never => false,
                     .FirstBestScoreImproving => s.better_than(r.best),
@@ -676,12 +679,15 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
             }
             if selected % 256 == 0 && phase_done(mut r, term, mut p, d.score_calc_count) { break }
         }
-        let .Some(w) = winner else { continue }
+        let .Some(won) = winner else { continue }
+        // Timefold breaks a tie with its acceptor stream: one draw over all finalists.
+        let w = if finalists.len() > 1 { (finalists[r.rs.acceptor.next_int_below(finalists.len())].clone(), won.1) } else { won }
         let keys = acc.step_keys(d, w.0)
         let undo = d.do_move(w.0)
         step_score = d.score()
         r.step_done(mut p, d, step_score)
         acc.step_ended(keys, undo, step_score, r.best)
+        r.rs.step_ended()
         if r.env == .StepAssert { check_score(mut r, mut d, "local search step") }
     }
 }

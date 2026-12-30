@@ -1,0 +1,126 @@
+namespace bloodfold
+
+// Java's SplittableRandom (SplitMix64) and the JDK 17+ bounded draws, bit for bit, plus
+// Timefold's split of one seed into move, factory and acceptor streams. Seeded runs then draw
+// the same numbers as Timefold does wherever both draw in the same places.
+
+const GOLDEN_GAMMA: u64 = 0x9e3779b97f4a7c15
+const INT_LIMIT: u64 = 0x80000000
+const LONG_LIMIT: u64 = 0x8000000000000000
+
+@derive(Copy)
+pub struct JRandom {
+    seed: u64,
+    gamma: u64,
+}
+
+fn mix64(z: u64) -> u64 {
+    let a = std.u64.wrapping_mul(z ^ (z >> 30), 0xbf58476d1ce4e5b9)
+    let b = std.u64.wrapping_mul(a ^ (a >> 27), 0x94d049bb133111eb)
+    b ^ (b >> 31)
+}
+
+// The upper 32 bits, as Java's int.
+fn mix32(z: u64) -> i64 {
+    let a = std.u64.wrapping_mul(z ^ (z >> 33), 0x62a9d9ed799705f5)
+    let b = std.u64.wrapping_mul(a ^ (a >> 28), 0xcb24d0a5c88c35b3) >> 32
+    if b >= INT_LIMIT { b.to_i64() - 4294967296 } else { b.to_i64() }
+}
+
+fn mix_gamma(z: u64) -> u64 {
+    let a = std.u64.wrapping_mul(z ^ (z >> 33), 0xff51afd7ed558ccd)
+    let b = std.u64.wrapping_mul(a ^ (a >> 33), 0xc4ceb9fe1a85ec53)
+    let c = (b ^ (b >> 33)) | 1
+    if std.u64.popcount(c ^ (c >> 1)) < 24 { c ^ 0xaaaaaaaaaaaaaaaa } else { c }
+}
+
+pub fn JRandom.new(seed: i64) -> JRandom { JRandom { seed: std.i64.cast_unsigned(seed), gamma: GOLDEN_GAMMA } }
+
+fn JRandom.next_seed(mut r: JRandom) -> u64 {
+    r.seed = std.u64.wrapping_add(r.seed, r.gamma)
+    r.seed
+}
+
+/// `split()`: a new generator seeded from this one.
+pub fn JRandom.split(mut r: JRandom) -> JRandom {
+    let s = mix64(r.next_seed())
+    let g = mix_gamma(r.next_seed())
+    JRandom { seed: s, gamma: g }
+}
+
+/// `nextLong()`, as raw bits.
+pub fn JRandom.next_bits(mut r: JRandom) -> u64 { mix64(r.next_seed()) }
+
+/// `nextLong()`.
+pub fn JRandom.next_long(mut r: JRandom) -> i64 { r.next_bits().to_i64() }
+
+/// `nextInt()`.
+pub fn JRandom.next_int(mut r: JRandom) -> i64 { mix32(r.next_seed()) }
+
+/// `nextInt(bound)`, for 0 < bound < 2^31.
+pub fn JRandom.next_int_below(mut r: JRandom, bound: u64) -> u64 {
+    let raw = std.i64.cast_unsigned(r.next_int()) & 0xffffffff
+    let m = bound - 1
+    if (bound & m) == 0 { return raw & m }
+    let u = raw >> 1
+    loop {
+        let x = u % bound
+        // Java checks `u + m - x < 0` in 32-bit arithmetic: an overflow means a biased draw.
+        if u + m - x < INT_LIMIT { return x }
+        u = (std.i64.cast_unsigned(r.next_int()) & 0xffffffff) >> 1
+    }
+}
+
+/// `nextInt(origin, bound)`, for origin < bound and bound - origin < 2^31.
+pub fn JRandom.next_int_between(mut r: JRandom, origin: i64, bound: i64) -> i64 {
+    origin + r.next_int_below((bound - origin).to_u64()).to_i64()
+}
+
+/// `nextLong(bound)`, for 0 < bound < 2^63.
+pub fn JRandom.next_long_below(mut r: JRandom, bound: u64) -> u64 {
+    let raw = r.next_bits()
+    let m = bound - 1
+    if (bound & m) == 0 { return raw & m }
+    let u = raw >> 1
+    loop {
+        let x = u % bound
+        if u + m - x < LONG_LIMIT { return x }
+        u = r.next_bits() >> 1
+    }
+}
+
+/// `nextDouble()`.
+pub fn JRandom.next_double(mut r: JRandom) -> f64 { (r.next_bits() >> 11).to_f64() * (1.0 / 9007199254740992.0) }
+
+/// Timefold's random source: a move stream and two streams split off it, re-split at every
+/// step, so a step's draws never shift the next step's.
+pub struct RandomSource {
+    base: JRandom,
+    pub moves: JRandom,
+    pub factory: JRandom,
+    pub acceptor: JRandom,
+}
+
+pub fn RandomSource.seeded(seed: i64) -> RandomSource {
+    let base = JRandom.new(seed)
+    let factory = base.split()
+    let acceptor = base.split()
+    RandomSource { moves: base, base, factory, acceptor }
+}
+
+/// Timefold's `stepStarted`: draws for this step come from a fresh split.
+pub fn RandomSource.step_started(mut r: RandomSource) {
+    r.base = r.moves
+    let s = r.base.split()
+    r.factory = s.split()
+    r.acceptor = s.split()
+    r.moves = s
+}
+
+/// Timefold's `stepEnded`: back to the persistent stream.
+pub fn RandomSource.step_ended(mut r: RandomSource) {
+    r.moves = r.base
+    r.factory = r.moves.split()
+    r.acceptor = r.moves.split()
+    r.base = r.moves
+}

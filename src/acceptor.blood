@@ -257,7 +257,9 @@ fn is_tabu(m: Map<i64, u64>, key: i64, step: u64, tenure: u64) -> bool {
     false
 }
 
-fn sa_accept(start: Score, score: Score, step_score: Score, gradient: f64, mut rng: std.rand.Rng) -> bool {
+// Timefold's formula: per level, exp(-worsening / temperature), the temperature cooling
+// linearly with the time gradient down to 1e-100; one draw per worsening move.
+fn sa_accept(start: Score, score: Score, step_score: Score, gradient: f64, mut rng: JRandom) -> bool {
     if score.at_least(step_score) { return true }
     let diff = score.sub(step_score)
     if diff.init < 0 { return false }
@@ -266,15 +268,14 @@ fn sa_accept(start: Score, score: Score, step_score: Score, gradient: f64, mut r
     for i in 0..MAX_LEVELS {
         let dl = diff.l[i]
         if dl < 0 {
-            let t = start.l[i].to_f64() * cooling
-            if t <= 0.0 { return false }
+            let t = std.num.max(start.l[i].to_f64() * cooling, 1.0e-100)
             chance = chance * std.f64.exp(dl.to_f64() / t)
         }
     }
-    rng.unit() < chance
+    rng.next_double() < chance
 }
 
-pub fn AcceptorState.accept<S, C>(mut a: AcceptorState, d: Director<S, C>, m: Move, undo: Move, score: Score, step_score: Score, best: Score, gradient: f64, mut rng: std.rand.Rng) -> bool {
+pub fn AcceptorState.accept<S, C>(mut a: AcceptorState, d: Director<S, C>, m: Move, undo: Move, score: Score, step_score: Score, best: Score, gradient: f64, mut rng: JRandom) -> bool {
     match a.kind {
         .HillClimbing => score.at_least(step_score),
         .LateAcceptance { size } => {
