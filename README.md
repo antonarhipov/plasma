@@ -73,6 +73,7 @@ Full examples: [school timetabling](examples/school.blood),
 | `EasyScoreCalculator`, `IncrementalScoreCalculator` | `EasyCalc`, or implement `ScoreCalc<S>` |
 | `SolverConfig` (XML) | `SolverConfig<S>` in code: phases, termination, seed, environment mode |
 | `SolverManager` | `SolverManager` + a `SolverJob` per problem id; `solve_stoppable` for one solve |
+| `ProblemChange`, `addProblemChange` | `ProblemChange` + `ChangeQueue` with `solve_live`, or `SolverManager.add_problem_change` |
 | `selectionOrder`, `probabilityWeightFactory` | `LocalSearch.order`, `Model.set_selection_weight` + `Selector.probabilistic` |
 | `ConstraintVerifier` | `verify_constraint(...).penalizes_by(n)` |
 | `ScoreExplanation`, indictments | `Network.summary`, `.matches`, `.indictments` |

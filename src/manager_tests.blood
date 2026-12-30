@@ -72,6 +72,7 @@ test "solver manager stops one job, then all" {
             let t = fork { mgr.solve_all(jobs) }
             std.tasks.sleep(std.time.millis(200)) ?? ()
             assert mgr.status(10) == .Solving
+            mgr.add_problem_change(20, .Pin { class: 0, e: 0, pinned: true })
             mgr.terminate_early(10)
             std.tasks.sleep(std.time.millis(300)) ?? ()
             assert mgr.status(10) == .Done
@@ -83,6 +84,8 @@ test "solver manager stops one job, then all" {
         assert out[1].stats.spent_ms >= 400
         assert out[1].stats.spent_ms < 10000
         assert out[0].score == out[0].stats.best
+        assert out[0].stats.changes == 0
+        assert out[1].stats.changes == 1
         bloodfold.SolverManager.close(move mgr)
     }
 }

@@ -28,6 +28,7 @@ pub enum SolverStatus { NotSolving, Queued, Solving, Done }
 pub struct SolverManager {
     ids: Vec<u64>,
     stops: Vec<std.tasks.CancelSource>,
+    changes: Vec<ChangeQueue>,
     status: Vec<std.sync.Atomic<u64>>,
 }
 
@@ -39,11 +40,13 @@ const ST_DONE: u64 = 3
 pub fn SolverManager.new(ids: Vec<u64>) -> SolverManager {
     let stops: Vec<std.tasks.CancelSource> = []
     let status: Vec<std.sync.Atomic<u64>> = []
+    let changes: Vec<ChangeQueue> = []
     for _ in ids {
         stops.push(std.tasks.CancelSource.new())
+        changes.push(ChangeQueue.new())
         status.push(std.sync.Atomic.new(ST_QUEUED))
     }
-    SolverManager { ids: ids.clone(), stops, status }
+    SolverManager { ids: ids.clone(), stops, changes, status }
 }
 
 fn SolverManager.slot(m: SolverManager, id: u64) -> Option<u64> {
@@ -56,6 +59,12 @@ fn SolverManager.slot(m: SolverManager, id: u64) -> Option<u64> {
 /// Stops job `id` early; it returns its best solution so far (Timefold's `terminateEarly`).
 pub fn SolverManager.terminate_early(m: SolverManager, id: u64) {
     if m.slot(id) is .Some(i) { m.stops[i].cancel() }
+}
+
+/// Queues a problem change for job `id` (Timefold's `addProblemChange`); a job that hasn't
+/// started yet applies it when it starts.
+pub fn SolverManager.add_problem_change(m: SolverManager, id: u64, ch: ProblemChange) {
+    if m.slot(id) is .Some(i) { m.changes[i].push(ch) }
 }
 
 /// Stops every job early.
@@ -83,7 +92,7 @@ pub fn SolverManager.solve_all<S, C: ScoreCalc<S>, J: SolverJob<S, C> + std.Port
         let cfg = j.config()
         let r = if slot is .Some(i) {
             m.status[i].store(ST_SOLVING, .Release)
-            solve_stoppable(move model, move sol, move calc, cfg, m.stops[i])
+            solve_live(move model, move sol, move calc, cfg, m.stops[i], m.changes[i])
         } else {
             solve(move model, move sol, move calc, cfg)
         }
@@ -93,7 +102,8 @@ pub fn SolverManager.solve_all<S, C: ScoreCalc<S>, J: SolverJob<S, C> + std.Port
 }
 
 pub fn SolverManager.close(move m: SolverManager) {
-    let SolverManager { ids, stops, status } = move m
+    let SolverManager { ids, stops, changes, status } = move m
     for s in move stops { std.tasks.CancelSource.close(move s) }
+    for q in move changes { ChangeQueue.close(move q) }
     for a in move status { let _ = std.sync.Atomic.into_inner(move a) }
 }

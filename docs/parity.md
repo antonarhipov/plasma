@@ -36,7 +36,9 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
 - **Environment modes**: reproducible (seeded), phase assert, step assert, full assert (incremental
   vs full recalculation after each move, and undo checks).
 - **SolverManager**: jobs by problem id solved in parallel on the task pool, per-job status,
-  `terminate_early(id)` and `terminate_all` from another task.
+  `terminate_early(id)`, `terminate_all` and `add_problem_change(id, change)` from another task.
+- **Problem changes while solving** (`solve_live`, `ChangeQueue`): pin, assign, resize and
+  user-defined fact changes, applied between steps to the best solution; the phases restart.
 - **Solving**: early termination from another task (`solve_stoppable` with a
   `std.tasks.CancelSource`), best solution callback, warm starts from partial solutions, real-time planning
   (`Model.resize_class` + `Sol.resize` + pinning), parallel independent solves with
@@ -62,8 +64,8 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
 
 - `SolverManager` jobs are plain data that build their problem inside the worker (a
   `SolverJob` trait): Blood won't move a `Model` or a function pointer across tasks. Results
-  come back as variable values, not as a `Sol<S>`. There is no queued problem-change API;
-  stop, `resize` and re-solve instead.
+  come back as variable values, not as a `Sol<S>`. Fact changes are data (`FactChange`) applied
+  by a function in the config, not closures as in Timefold.
 - k-opt is intra-route only.
 - Shuffled selection is a uniform shuffle up to 65536 moves per step and an affine permutation
   of move indexes above that. Pillar, sublist, k-opt and ruin-and-recreate selectors are

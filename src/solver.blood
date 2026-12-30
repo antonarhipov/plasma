@@ -76,6 +76,8 @@ pub struct SolverConfig<S> {
     env: EnvMode = .Reproducible,
     /// Called with every new best solution (Timefold's best solution event).
     on_best: Option<fn(Sol<S>, Score)> = .None,
+    /// Applies `ProblemChange.Fact` changes to the user's facts.
+    on_fact_change: Option<fn(mut Sol<S>, move FactChange)> = .None,
 }
 
 /// The default: First Fit, then Late Acceptance with change and swap moves.
@@ -96,6 +98,8 @@ pub struct Stats {
     corruptions: u64,
     /// The best score the run saw (the returned solution's score).
     best: Score,
+    /// Problem changes applied during the run.
+    changes: u64,
 }
 
 /// The outcome of a solve: the best solution found, with its model and calculator.
@@ -121,6 +125,8 @@ pub struct Run<S> {
     note: str,
     on_best: Option<fn(Sol<S>, Score)>,
     stop: Option<std.tasks.CancelSource>,
+    changes: Option<ChangeQueue>,
+    changes_applied: u64,
 }
 
 fn now() -> u64 { std.perf.now_ns() }
@@ -129,10 +135,16 @@ fn Run.terminated<S>(r: Run<S>, calcs: u64) -> bool {
     r.term.reached(r.p, now(), calcs)
 }
 
+fn Run.stopped<S>(r: Run<S>) -> bool {
+    if r.stop is .Some(c) { c.is_cancelled() } else { false }
+}
+
+fn Run.changes_pending<S>(r: Run<S>) -> bool {
+    if r.changes is .Some(q) { !q.is_empty() } else { false }
+}
+
 fn phase_done<S>(mut r: Run<S>, t: Termination, mut p: Progress, calcs: u64) -> bool {
-    if r.stop is .Some(c) {
-        if c.is_cancelled() { return true }
-    }
+    if r.stopped() || r.changes_pending() { return true }
     let n = now()
     if r.term.reached(r.p, n, calcs) || t.reached(p, n, calcs) { return true }
     r.p.diminished(r.term, n) || p.diminished(t, n)
@@ -191,16 +203,23 @@ fn Run.evaluate<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, mut d: Direc
 
 /// Solves from the given solution (already-assigned variables are kept as a starting point).
 pub fn solve<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C, cfg: SolverConfig<S>) -> Solved<S, C> from { model, sol, calc } {
-    run_solver(move model, move sol, move calc, cfg, .None)
+    run_solver(move model, move sol, move calc, cfg, .None, .None)
 }
 
 /// Like `solve`, and stops early once `stop` is cancelled from another task (Timefold's
 /// `terminateEarly`). The best solution found so far is returned.
 pub fn solve_stoppable<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C, cfg: SolverConfig<S>, stop: std.tasks.CancelSource) -> Solved<S, C> from { model, sol, calc } {
-    run_solver(move model, move sol, move calc, cfg, .Some(stop.share()))
+    run_solver(move model, move sol, move calc, cfg, .Some(stop.share()), .None)
 }
 
-fn run_solver<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C, cfg: SolverConfig<S>, move stop: Option<std.tasks.CancelSource>) -> Solved<S, C> from { model, sol, calc } {
+/// Like `solve_stoppable`, and applies problem changes pushed to `changes` while it runs: the
+/// best solution so far is changed, rescored, and the phases start again from it (Timefold's
+/// `addProblemChange`).
+pub fn solve_live<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C, cfg: SolverConfig<S>, stop: std.tasks.CancelSource, changes: ChangeQueue) -> Solved<S, C> from { model, sol, calc } {
+    run_solver(move model, move sol, move calc, cfg, .Some(stop.share()), .Some(changes.share()))
+}
+
+fn run_solver<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C, cfg: SolverConfig<S>, move stop: Option<std.tasks.CancelSource>, move changes: Option<ChangeQueue>) -> Solved<S, C> from { model, sol, calc } {
     let d = Director.new(move model, move sol, move calc)
     let start = d.score()
     let r = Run<S> {
@@ -215,12 +234,20 @@ fn run_solver<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move c
         note: "",
         on_best: cfg.on_best,
         stop: move stop,
+        changes: move changes,
+        changes_applied: 0,
     }
     if r.on_best is .Some(f) { f(d.sol, start) }
     let phases = if cfg.phases.is_empty() { default_phases() } else { cfg.phases.clone() }
-    for ph in phases {
-        if r.terminated(d.score_calc_count) { break }
-        match ph {
+    let pi: u64 = 0
+    while pi < phases.len() {
+        if r.terminated(d.score_calc_count) || r.stopped() { break }
+        if r.changes_pending() {
+            apply_pending(mut r, mut d, cfg)
+            pi = 0
+            continue
+        }
+        match phases[pi] {
             .Construction(c) => construct(mut r, mut d, c),
             .LocalSearch(ls) => local_search(mut r, mut d, ls),
             .Exhaustive(ex) => exhaustive(mut r, mut d, ex),
@@ -228,6 +255,8 @@ fn run_solver<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move c
         if r.env == .PhaseAssert || r.env == .StepAssert || r.env == .FullAssert {
             check_score(mut r, mut d, "phase end")
         }
+        // A phase cut short by a change runs again after the change.
+        if !r.changes_pending() { pi += 1 }
     }
     // Restore the best solution into the director.
     restore_best(r, mut d)
@@ -241,14 +270,38 @@ fn run_solver<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move c
         score_calcs: d.score_calc_count,
         corruptions: r.corruptions,
         best: r.best,
+        changes: r.changes_applied,
     }
-    let Run { note, stop, .. } = move r
+    let Run { note, stop, changes, .. } = move r
     match move stop {
         .Some(c) => std.tasks.CancelSource.close(move c),
         .None => {},
     }
+    match move changes {
+        .Some(q) => ChangeQueue.close(move q),
+        .None => {},
+    }
     let Director { model, sol, calc, .. } = move d
     Solved<S, C> { model, sol, calc, score, stats, corruption_note: note }
+}
+
+/// Applies queued problem changes to the best solution and makes the result the new best (its
+/// score is not comparable with scores from before the change).
+fn apply_pending<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, cfg: SolverConfig<S>) {
+    let changes = if r.changes is .Some(q) { q.drain() } else { [] }
+    if changes.is_empty() { return }
+    restore_best(r, mut d)
+    apply_changes(mut d.model, mut d.sol, changes, cfg.on_fact_change)
+    d.reset()
+    r.changes_applied += changes.len()
+    let s = d.score()
+    r.best = s
+    r.best_vars = d.sol.vars.clone()
+    r.best_lists = d.sol.lists.clone()
+    r.p.best = s
+    r.p.best_step = r.p.steps
+    r.p.best_ns = now()
+    if r.on_best is .Some(f) { f(d.sol, s) }
 }
 
 fn restore_best<S, C: ScoreCalc<S>>(r: Run<S>, mut d: Director<S, C>) {

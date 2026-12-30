@@ -1,0 +1,73 @@
+namespace bloodfold
+
+/// A change to the problem while it is being solved (Timefold's `ProblemChange`), as plain data
+/// so another task can send it. The solver applies queued changes between steps to its best
+/// solution and starts its phases again.
+@derive(Copy)
+pub enum ProblemChange {
+    /// Pin or unpin an entity.
+    Pin { class: u32, e: i64, pinned: bool },
+    /// Set a variable (`UNASSIGNED` to clear it).
+    Assign { var: u32, e: i64, value: i64 },
+    /// Change the number of objects of a class (new entities start unassigned).
+    Resize { class: u32, count: u64 },
+    /// A change to the user's facts, applied by `SolverConfig.on_fact_change`.
+    Fact { fc: FactChange },
+}
+
+/// A user-defined fact change: what `code` means, and its arguments, are up to the problem.
+@derive(Copy, std.Eq)
+pub struct FactChange { code: u64, a: i64 = 0, b: i64 = 0, c: i64 = 0, d: i64 = 0 }
+
+/// A queue of problem changes shared between the solver and other tasks. Linear: every handle
+/// (from `new` and `share`) must be `close`d.
+pub struct ChangeQueue { q: std.sync.Shared<std.sync.Mutex<Vec<ProblemChange>>> }
+
+pub fn ChangeQueue.new() -> ChangeQueue {
+    ChangeQueue { q: std.sync.Shared.new_mutex<Vec<ProblemChange>>([]) }
+}
+
+pub fn ChangeQueue.share(c: ChangeQueue) -> ChangeQueue { ChangeQueue { q: c.q.share() } }
+
+/// Queues a change; the solver picks it up at its next step.
+pub fn ChangeQueue.push(c: ChangeQueue, ch: ProblemChange) {
+    c.q.with_mutex { mut v => v.push(ch) }
+}
+
+pub fn ChangeQueue.is_empty(c: ChangeQueue) -> bool {
+    c.q.with_mutex { mut v => v.is_empty() }
+}
+
+/// Takes every queued change, oldest first.
+pub fn ChangeQueue.drain(c: ChangeQueue) -> Vec<ProblemChange> {
+    c.q.with_mutex { mut v =>
+        let out = v.clone()
+        v.clear()
+        out
+    }
+}
+
+pub fn ChangeQueue.close(move c: ChangeQueue) {
+    let ChangeQueue { q } = move c
+    std.sync.Shared.release_mutex(move q)
+}
+
+/// Applies changes to a solution and its model (the director is reset afterwards).
+pub fn apply_changes<S>(mut m: Model<S>, mut s: Sol<S>, changes: Vec<ProblemChange>, on_fact: Option<fn(mut Sol<S>, move FactChange)>) {
+    for ch in changes {
+        match ch {
+            .Pin { class, e, pinned } => s.pin(class, e, pinned),
+            .Assign { var, e, value } => s.assign(var, e, value),
+            .Resize { class, count } => {
+                m.resize_class(class, count)
+                s.resize(m)
+            },
+            .Fact(fc) => {
+                if on_fact is .Some(f) {
+                    let own = FactChange { code: fc.code, a: fc.a, b: fc.b, c: fc.c, d: fc.d }
+                    f(mut s, move own)
+                }
+            },
+        }
+    }
+}

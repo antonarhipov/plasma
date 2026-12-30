@@ -181,3 +181,48 @@ test "real-time planning: add lessons, keep the published timetable" {
     }
     assert r2.score.without_init() == bloodfold.examples.school.easy_score(r2.sol)
 }
+
+/// Fact change 1: lesson `a` gets teacher `b`.
+fn change_teacher(mut s: bloodfold.Sol<bloodfold.examples.school.School>, move fc: bloodfold.FactChange) {
+    if fc.code == 1 { s.facts.teacher[fc.a.to_u64()] = fc.b }
+}
+
+/// Solves the small timetable until stopped, taking changes from `q`; returns the outcome.
+fn live_school(stop: std.tasks.CancelSource, q: bloodfold.ChangeQueue) -> (u64, bool, bool, i64) {
+    let f = small()
+    let m = bloodfold.examples.school.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let cfg = bloodfold.SolverConfig<bloodfold.examples.school.School> {
+        // An unreachable score keeps it solving until stopped.
+        term: bloodfold.Termination { spent_ms: 60000, best_score: .Some(bloodfold.Score.hard_soft(1, 0)) },
+        on_fact_change: .Some(change_teacher),
+    }
+    let r = bloodfold.solve_live(move m, move s, bloodfold.examples.school.constraints(), cfg, stop, q)
+    let exact = r.score.without_init() == bloodfold.examples.school.easy_score(r.sol)
+    let pinned = r.sol.is_pinned(bloodfold.examples.school.LESSON, 3)
+    (r.stats.changes, exact && r.sol.facts.teacher[0] == 5, pinned, r.sol.val(bloodfold.examples.school.V_TS, 3))
+}
+
+test "problem changes while solving" {
+    provide { std.tasks.PoolTasks } {
+        let stop = std.tasks.CancelSource.new()
+        let q = bloodfold.ChangeQueue.new()
+        let out = scope {
+            let t = fork { live_school(stop, q) }
+            std.tasks.sleep(std.time.millis(200)) ?? ()
+            q.push(.Fact(bloodfold.FactChange { code: 1, a: 0, b: 5 }))
+            std.tasks.sleep(std.time.millis(200)) ?? ()
+            q.push(.Assign { var: bloodfold.examples.school.V_TS, e: 3, value: 7 })
+            q.push(.Pin { class: bloodfold.examples.school.LESSON, e: 3, pinned: true })
+            std.tasks.sleep(std.time.millis(300)) ?? ()
+            stop.cancel()
+            t.join_ok()
+        }
+        bloodfold.ChangeQueue.close(move q)
+        std.tasks.CancelSource.close(move stop)
+        assert out.0 == 3
+        assert out.1
+        assert out.2
+        assert out.3 == 7
+    }
+}
