@@ -1,0 +1,64 @@
+namespace bloodfold.examples.vrp_tests
+
+fn lm(m: bloodfold.ListMove) -> bloodfold.Move { .List(m) }
+
+test "list network matches easy score through random list moves" (seed: u64) {
+    let f = bloodfold.examples.vrp.generate(3, 20, seed + 1)
+    let m = bloodfold.examples.vrp.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    // Deal most visits round-robin, leave a few unassigned.
+    let lists: Vec<Vec<i64>> = [[], [], []]
+    for v in 0..18 { lists[v % 3].push(v.to_i64()) }
+    for e in 0..3 { s.set_list(bloodfold.examples.vrp.L_VISITS, e.to_i64(), lists[e].clone()) }
+    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.vrp.constraints())
+    let lv = bloodfold.examples.vrp.L_VISITS
+    assert d.score().without_init() == bloodfold.examples.vrp.easy_score(d.sol)
+    assert d.score().init == -2
+    let r = std.rand.seeded(seed)
+    let mv = bloodfold.Movable.of(d)
+    let sels: Vec<bloodfold.Selector> = [
+        bloodfold.Selector.list_change(), bloodfold.Selector.list_swap(),
+        bloodfold.Selector.sublist_change(), bloodfold.Selector.sublist_swap(),
+        bloodfold.Selector.two_opt(), bloodfold.Selector.ruin_recreate(),
+    ]
+    let done: u64 = 0
+    for k in 0..400 {
+        let sel = sels[k % sels.len()]
+        let .Some(x) = sel.random_move(d, mv, mut r) else { continue }
+        let before = d.score()
+        let undo = d.do_move(x)
+        done += 1
+        assert d.score().without_init() == bloodfold.examples.vrp.easy_score(d.sol)
+        // Undo half of them.
+        if r.below(2) == 0 {
+            let _ = d.do_move(undo)
+            assert d.score() == before
+        }
+    }
+    assert done > 300
+    // Every value sits in at most one list, at the position it records.
+    for e in 0..3 {
+        let l = d.sol.list(lv, e.to_i64())
+        for i in 0..l.len {
+            assert d.sol.owner(lv, l[i]) == e.to_i64()
+            assert d.sol.index(lv, l[i]) == i.to_i64()
+        }
+    }
+}
+
+test "solves a small routing problem" {
+    let f = bloodfold.examples.vrp.generate(3, 25, 9)
+    let m = bloodfold.examples.vrp.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
+        term: bloodfold.Termination { steps: 3000 },
+        env: .StepAssert,
+    }
+    let r = bloodfold.solve(move m, move s, bloodfold.examples.vrp.constraints(), cfg)
+    assert r.stats.corruptions == 0
+    assert r.score.is_initialized()
+    assert r.score.without_init() == bloodfold.examples.vrp.easy_score(r.sol)
+    let total: u64 = 0
+    for e in 0..3 { total += r.sol.list_len(bloodfold.examples.vrp.L_VISITS, e.to_i64()) }
+    assert total == 25
+}

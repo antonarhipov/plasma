@@ -115,6 +115,8 @@ pub enum Move {
     PillarSwap { class: u32, a: Vec<i64>, b: Vec<i64> },
     /// Several moves in order (cartesian products, composite moves).
     Multi { moves: Vec<Move> },
+    /// A move on a list variable.
+    List { lm: ListMove },
 }
 
 pub fn Move.change(var: u32, e: i64, to: i64) -> Move { .Change { var, e, to } }
@@ -135,6 +137,7 @@ pub fn Move.to_text(m: Move) -> str {
             out.push("]")
             out
         },
+        .List(lm) => lm.to_text(),
     }
 }
 
@@ -190,6 +193,7 @@ pub fn Director.is_doable<S, C>(d: Director<S, C>, m: Move) -> bool {
             }
             !moves.is_empty()
         },
+        .List(lm) => d.list_doable(lm),
     }
 }
 
@@ -247,6 +251,7 @@ pub fn Director.do_move<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: Move) -> M
             undos.reverse()
             .Multi { moves: undos }
         },
+        .List(lm) => d.do_list(lm),
     }
 }
 

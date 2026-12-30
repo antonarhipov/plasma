@@ -1,0 +1,347 @@
+namespace bloodfold
+
+/// Moves on list variables. Each one is realized as new contents for the lists it touches
+/// (`Set`), which is also its undo.
+pub enum ListMove {
+    /// Replace the lists of `ents` with `lists`.
+    Set { lv: u32, ents: Vec<i64>, lists: Vec<Vec<i64>> },
+    /// Move the element at (`fe`, `fi`) to (`te`, `ti`); `ti` indexes the target list after the
+    /// element left.
+    Change { lv: u32, fe: i64, fi: u64, te: i64, ti: u64 },
+    Swap { lv: u32, e1: i64, i1: u64, e2: i64, i2: u64 },
+    /// Move `len` elements starting at (`fe`, `fi`) to (`te`, `ti`), reversed if `rev`.
+    SubChange { lv: u32, fe: i64, fi: u64, len: u64, te: i64, ti: u64, rev: bool },
+    /// Swap two sublists of different entities (or non-overlapping ones of the same entity).
+    SubSwap { lv: u32, e1: i64, i1: u64, l1: u64, e2: i64, i2: u64, l2: u64, rev: bool },
+    /// Reverse the elements `[i, j)` of entity `e`'s list (2-opt).
+    TwoOpt { lv: u32, e: i64, i: u64, j: u64 },
+    /// Insert unassigned value `v` at (`te`, `ti`).
+    Assign { lv: u32, v: i64, te: i64, ti: u64 },
+    /// Take the element at (`e`, `i`) out of every list.
+    Unassign { lv: u32, e: i64, i: u64 },
+    /// Take `values` out, then insert each one, in order, at its best position.
+    RuinRecreate { lv: u32, values: Vec<i64> },
+}
+
+pub fn ListMove.to_text(m: ListMove) -> str {
+    match m {
+        .Set { lv, ents, lists } => "list_set(l$lv ${ents.len()} lists)",
+        .Change { lv, fe, fi, te, ti } => "list_change(l$lv $fe[$fi] -> $te[$ti])",
+        .Swap { lv, e1, i1, e2, i2 } => "list_swap(l$lv $e1[$i1] <-> $e2[$i2])",
+        .SubChange { lv, fe, fi, len, te, ti, rev } => "sublist_change(l$lv $fe[$fi+$len] -> $te[$ti] rev=$rev)",
+        .SubSwap { lv, e1, i1, l1, e2, i2, l2, rev } => "sublist_swap(l$lv $e1[$i1+$l1] <-> $e2[$i2+$l2] rev=$rev)",
+        .TwoOpt { lv, e, i, j } => "two_opt(l$lv $e[$i..$j])",
+        .Assign { lv, v, te, ti } => "list_assign(l$lv v$v -> $te[$ti])",
+        .Unassign { lv, e, i } => "list_unassign(l$lv $e[$i])",
+        .RuinRecreate { lv, values } => "ruin_recreate(l$lv ${values.len()} values)",
+    }
+}
+
+fn reversed(move v: Vec<i64>) -> Vec<i64> {
+    v.reverse()
+    v
+}
+
+fn slice_vec(v: Vec<i64>, a: u64, b: u64) -> Vec<i64> { v.view_of()[a..b].to_vec() }
+
+/// The lists a list move would produce: (list var, entities, their new lists). `.None` when the
+/// move is out of range.
+fn Director.realize_list<S, C>(d: Director<S, C>, m: ListMove) -> Option<(u32, Vec<i64>, Vec<Vec<i64>>)> {
+    match m {
+        .Set { lv, ents, lists } => .Some((lv, ents.clone(), lists.clone())),
+        .Change { lv, fe, fi, te, ti } => {
+            let a = d.sol.lists[lv.to_u64()][fe.to_u64()].clone()
+            if fi >= a.len() { return .None }
+            let x = a[fi]
+            let _ = a.remove(fi) ?? 0
+            if fe == te {
+                if ti > a.len() { return .None }
+                a.insert(ti, x) ?? ()
+                return .Some((lv, [fe], [a]))
+            }
+            let b = d.sol.lists[lv.to_u64()][te.to_u64()].clone()
+            if ti > b.len() { return .None }
+            b.insert(ti, x) ?? ()
+            .Some((lv, [fe, te], [a, b]))
+        },
+        .Swap { lv, e1, i1, e2, i2 } => {
+            let a = d.sol.lists[lv.to_u64()][e1.to_u64()].clone()
+            if i1 >= a.len() { return .None }
+            if e1 == e2 {
+                if i2 >= a.len() { return .None }
+                a.swap(i1, i2)
+                return .Some((lv, [e1], [a]))
+            }
+            let b = d.sol.lists[lv.to_u64()][e2.to_u64()].clone()
+            if i2 >= b.len() { return .None }
+            let x = a[i1]
+            a[i1] = b[i2]
+            b[i2] = x
+            .Some((lv, [e1, e2], [a, b]))
+        },
+        .SubChange { lv, fe, fi, len, te, ti, rev } => {
+            let a = d.sol.lists[lv.to_u64()][fe.to_u64()].clone()
+            if len == 0 || fi + len > a.len() { return .None }
+            let part = slice_vec(a, fi, fi + len)
+            if rev { part = reversed(move part) }
+            let rest = slice_vec(a, 0, fi)
+            rest.append_copy(slice_vec(a, fi + len, a.len()))
+            if fe == te {
+                if ti > rest.len() { return .None }
+                let out = slice_vec(rest, 0, ti)
+                out.append_copy(part)
+                out.append_copy(slice_vec(rest, ti, rest.len()))
+                return .Some((lv, [fe], [out]))
+            }
+            let b = d.sol.lists[lv.to_u64()][te.to_u64()].clone()
+            if ti > b.len() { return .None }
+            let out = slice_vec(b, 0, ti)
+            out.append_copy(part)
+            out.append_copy(slice_vec(b, ti, b.len()))
+            .Some((lv, [fe, te], [rest, out]))
+        },
+        .SubSwap { lv, e1, i1, l1, e2, i2, l2, rev } => {
+            if l1 == 0 || l2 == 0 { return .None }
+            let a = d.sol.lists[lv.to_u64()][e1.to_u64()].clone()
+            if i1 + l1 > a.len() { return .None }
+            let p1 = slice_vec(a, i1, i1 + l1)
+            if e1 == e2 {
+                if i2 + l2 > a.len() { return .None }
+                // Non-overlapping, first one left.
+                if !(i1 + l1 <= i2) { return .None }
+                let p2 = slice_vec(a, i2, i2 + l2)
+                if rev {
+                    p1 = reversed(move p1)
+                    p2 = reversed(move p2)
+                }
+                let out = slice_vec(a, 0, i1)
+                out.append_copy(p2)
+                out.append_copy(slice_vec(a, i1 + l1, i2))
+                out.append_copy(p1)
+                out.append_copy(slice_vec(a, i2 + l2, a.len()))
+                return .Some((lv, [e1], [out]))
+            }
+            let b = d.sol.lists[lv.to_u64()][e2.to_u64()].clone()
+            if i2 + l2 > b.len() { return .None }
+            let p2 = slice_vec(b, i2, i2 + l2)
+            if rev {
+                p1 = reversed(move p1)
+                p2 = reversed(move p2)
+            }
+            let na = slice_vec(a, 0, i1)
+            na.append_copy(p2)
+            na.append_copy(slice_vec(a, i1 + l1, a.len()))
+            let nb = slice_vec(b, 0, i2)
+            nb.append_copy(p1)
+            nb.append_copy(slice_vec(b, i2 + l2, b.len()))
+            .Some((lv, [e1, e2], [na, nb]))
+        },
+        .TwoOpt { lv, e, i, j } => {
+            let a = d.sol.lists[lv.to_u64()][e.to_u64()].clone()
+            if i >= j || j > a.len() { return .None }
+            let out = slice_vec(a, 0, i)
+            out.append_copy(reversed(slice_vec(a, i, j)))
+            out.append_copy(slice_vec(a, j, a.len()))
+            .Some((lv, [e], [out]))
+        },
+        .Assign { lv, v, te, ti } => {
+            if d.sol.owner[lv.to_u64()][v.to_u64()] != UNASSIGNED { return .None }
+            let b = d.sol.lists[lv.to_u64()][te.to_u64()].clone()
+            if ti > b.len() { return .None }
+            b.insert(ti, v) ?? ()
+            .Some((lv, [te], [b]))
+        },
+        .Unassign { lv, e, i } => {
+            let a = d.sol.lists[lv.to_u64()][e.to_u64()].clone()
+            if i >= a.len() { return .None }
+            let _ = a.remove(i) ?? 0
+            .Some((lv, [e], [a]))
+        },
+        .RuinRecreate { .. } => .None,
+    }
+}
+
+/// Is any element at index `i` (or later than the first `n` in the list) pinned?
+fn Director.list_slot_free<S, C>(d: Director<S, C>, lv: u32, e: i64, i: u64) -> bool {
+    let class = d.model.lists[lv.to_u64()].class
+    !d.sol.is_pinned(class, e) && i >= d.sol.pinned_prefix[lv.to_u64()][e.to_u64()]
+}
+
+pub fn Director.list_doable<S, C>(d: Director<S, C>, m: ListMove) -> bool {
+    match m {
+        .Set { .. } => true,
+        .Change { lv, fe, fi, te, ti } => {
+            if !d.list_slot_free(lv, fe, fi) || !d.list_slot_free(lv, te, ti) { return false }
+            if fe == te && fi == ti { return false }
+            d.realize_list(m).is_some()
+        },
+        .Swap { lv, e1, i1, e2, i2 } => {
+            if e1 == e2 && i1 == i2 { return false }
+            d.list_slot_free(lv, e1, i1) && d.list_slot_free(lv, e2, i2) && d.realize_list(m).is_some()
+        },
+        .SubChange { lv, fe, fi, len, te, ti, rev } => {
+            if !d.list_slot_free(lv, fe, fi) || !d.list_slot_free(lv, te, ti) { return false }
+            if fe == te && fi == ti && !rev { return false }
+            d.realize_list(m).is_some()
+        },
+        .SubSwap { lv, e1, i1, l1, e2, i2, l2, rev } => {
+            d.list_slot_free(lv, e1, i1) && d.list_slot_free(lv, e2, i2) && d.realize_list(m).is_some()
+        },
+        .TwoOpt { lv, e, i, j } => {
+            j >= i + 2 && d.list_slot_free(lv, e, i) && d.realize_list(m).is_some()
+        },
+        .Assign { lv, v, te, ti } => d.list_slot_free(lv, te, ti) && d.realize_list(m).is_some(),
+        .Unassign { lv, e, i } => {
+            d.model.lists[lv.to_u64()].allows_unassigned && d.list_slot_free(lv, e, i) && d.realize_list(m).is_some()
+        },
+        .RuinRecreate { lv, values } => {
+            if values.is_empty() { return false }
+            for v in values {
+                let o = d.sol.owner[lv.to_u64()][v.to_u64()]
+                if o == UNASSIGNED { return false }
+                if !d.list_slot_free(lv, o, d.sol.pos[lv.to_u64()][v.to_u64()].to_u64()) { return false }
+            }
+            true
+        },
+    }
+}
+
+/// First index at which two lists differ (the shorter length when one is a prefix).
+fn first_diff(a: Vec<i64>, b: Vec<i64>) -> u64 {
+    let n = std.num.min(a.len(), b.len())
+    for i in 0..n {
+        if a[i] != b[i] { return i }
+    }
+    n
+}
+
+/// Replaces the lists of `ents` with `news` and keeps the calculator in step: it hears about
+/// the owner entities and every value from the first changed position on.
+pub fn Director.set_lists<S, C: ScoreCalc<S>>(mut d: Director<S, C>, lv: u32, ents: Vec<i64>, news: Vec<Vec<i64>>) {
+    let li = lv.to_u64()
+    let oc = d.model.lists[li].class
+    let vc = d.model.lists[li].value_class
+    let affected: Vec<i64> = []
+    let seen: Set<i64> = Set.new()
+    let froms: Vec<u64> = []
+    for k in 0..ents.len() {
+        let e = ents[k].to_u64()
+        let f = first_diff(d.sol.lists[li][e], news[k])
+        froms.push(f)
+        for i in f..d.sol.lists[li][e].len() {
+            let v = d.sol.lists[li][e][i]
+            if seen.insert(v) { affected.push(v) }
+        }
+        for i in f..news[k].len() {
+            let v = news[k][i]
+            if seen.insert(v) { affected.push(v) }
+        }
+    }
+    for e in ents { d.before(oc, e) }
+    for v in affected { d.before(vc, v) }
+    let unassigned_before: i64 = 0
+    for v in affected {
+        if d.sol.owner[li][v.to_u64()] == UNASSIGNED { unassigned_before += 1 }
+    }
+    for e in ents {
+        for v in d.sol.lists[li][e.to_u64()] {
+            d.sol.owner[li][v.to_u64()] = UNASSIGNED
+            d.sol.pos[li][v.to_u64()] = UNASSIGNED
+        }
+    }
+    for k in 0..ents.len() {
+        let e = ents[k]
+        for i in 0..news[k].len() {
+            let v = news[k][i]
+            d.sol.owner[li][v.to_u64()] = e
+            d.sol.pos[li][v.to_u64()] = i.to_i64()
+        }
+        d.sol.lists[li][e.to_u64()] = news[k].clone()
+    }
+    let unassigned_after: i64 = 0
+    for v in affected {
+        if d.sol.owner[li][v.to_u64()] == UNASSIGNED {
+            unassigned_after += 1
+            d.sol.clear_list_shadows(d.model, lv, v)
+        }
+    }
+    if !d.model.lists[li].allows_unassigned { d.init += unassigned_before - unassigned_after }
+    for k in 0..ents.len() {
+        d.sol.refresh_list_shadows(d.model, lv, ents[k], froms[k])
+    }
+    for e in ents { d.after(oc, e) }
+    for v in affected { d.after(vc, v) }
+}
+
+fn Director.list_set_move<S, C: ScoreCalc<S>>(mut d: Director<S, C>, lv: u32, ents: Vec<i64>, news: Vec<Vec<i64>>) -> Move {
+    let olds: Vec<Vec<i64>> = []
+    for e in ents { olds.push(d.sol.lists[lv.to_u64()][e.to_u64()].clone()) }
+    d.set_lists(lv, ents, news)
+    .List(.Set { lv, ents: ents.clone(), lists: olds })
+}
+
+/// Inserts `v` at its best position over all movable entities (staying unassigned, when that
+/// is allowed and best). Returns false when no position exists.
+fn Director.insert_best<S, C: ScoreCalc<S>>(mut d: Director<S, C>, lv: u32, v: i64) -> bool {
+    let li = lv.to_u64()
+    let oc = d.model.lists[li].class
+    let best: Option<(i64, u64, Score)> = .None
+    if d.model.lists[li].allows_unassigned { best = .Some((UNASSIGNED, 0, d.score())) }
+    let n = d.sol.counts[oc.to_u64()]
+    for e in 0..n {
+        let ei = e.to_i64()
+        if d.sol.is_pinned(oc, ei) { continue }
+        let start = d.sol.pinned_prefix[li][e]
+        let len = d.sol.lists[li][e].len()
+        for i in start..(len + 1) {
+            let undo = d.do_move(.List(.Assign { lv, v, te: ei, ti: i }))
+            let s = d.score()
+            let _ = d.do_move(undo)
+            let better = if best is .Some(b) { s.better_than(b.2) } else { true }
+            if better { best = .Some((ei, i, s)) }
+        }
+    }
+    let .Some(b) = best else { return false }
+    if b.0 != UNASSIGNED {
+        let _ = d.do_move(.List(.Assign { lv, v, te: b.0, ti: b.1 }))
+    }
+    true
+}
+
+pub fn Director.do_list<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: ListMove) -> Move {
+    if m is .RuinRecreate { lv, values } {
+        let li = lv.to_u64()
+        // Snapshot every list the move may touch: recreation can insert anywhere.
+        let oc = d.model.lists[li].class
+        let ents: Vec<i64> = []
+        let olds: Vec<Vec<i64>> = []
+        for e in 0..d.sol.counts[oc.to_u64()] {
+            ents.push(e.to_i64())
+            olds.push(d.sol.lists[li][e].clone())
+        }
+        for v in values {
+            let o = d.sol.owner[li][v.to_u64()]
+            if o == UNASSIGNED { continue }
+            let i = d.sol.pos[li][v.to_u64()].to_u64()
+            let _ = d.do_move(.List(.Unassign { lv, e: o, i }))
+        }
+        for v in values {
+            let _ = d.insert_best(lv, v)
+        }
+        return .List(.Set { lv, ents, lists: olds })
+    }
+    let .Some(r) = d.realize_list(m) else { return .List(.Set { lv: 0, ents: [], lists: [] }) }
+    d.list_set_move(r.0, r.1, r.2)
+}
+
+/// A move that restores every list of list variable `lv` to its current contents.
+pub fn Director.list_snapshot<S, C>(d: Director<S, C>, lv: u32) -> Move {
+    let li = lv.to_u64()
+    let ents: Vec<i64> = []
+    let lists: Vec<Vec<i64>> = []
+    for e in 0..d.sol.lists[li].len() {
+        ents.push(e.to_i64())
+        lists.push(d.sol.lists[li][e].clone())
+    }
+    .List(.Set { lv, ents, lists })
+}

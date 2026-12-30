@@ -78,7 +78,7 @@ pub struct SolverConfig<S> {
 pub fn default_phases() -> Vec<Phase> {
     [
         .Construction(Construction {}),
-        .LocalSearch(LocalSearch { selectors: [Selector.change(), Selector.swap()] }),
+        .LocalSearch(LocalSearch {}),
     ]
 }
 
@@ -334,6 +334,52 @@ fn best_of<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, mut d: Director<S
 }
 
 fn construct<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: Construction) {
+    construct_basic(mut r, mut d, c)
+    construct_lists(mut r, mut d, c)
+}
+
+/// Puts every unassigned list value at its best position (in value order; with Cheapest
+/// Insertion, the globally cheapest value first).
+fn construct_lists<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: Construction) {
+    let p = Progress.start(now(), d.score_calc_count, d.score())
+    for li in 0..d.model.lists.len() {
+        let lv = li.to_u32()
+        let vc = d.model.lists[li].value_class
+        let open: Vec<i64> = []
+        for v in 0..d.model.classes[vc.to_u64()].count {
+            if d.sol.owner[li][v] == UNASSIGNED { open.push(v.to_i64()) }
+        }
+        if c.kind == .CheapestInsertion {
+            while !open.is_empty() {
+                if phase_done(r, c.term, p, d.score_calc_count) { return }
+                // Score each value at its best spot; keep the cheapest one.
+                let best: Option<(u64, Score)> = .None
+                for i in 0..open.len() {
+                    let undo_all = d.list_snapshot(lv)
+                    if !d.insert_best(lv, open[i]) { continue }
+                    let s = d.score()
+                    let _ = d.do_move(undo_all)
+                    let better = if best is .Some(b) { s.better_than(b.1) } else { true }
+                    if better { best = .Some((i, s)) }
+                }
+                let .Some(w) = best else { return }
+                let _ = d.insert_best(lv, open[w.0])
+                let sc = d.score()
+                r.step_done(mut p, d, sc)
+                let _ = open.swap_remove(w.0) ?? 0
+            }
+        } else {
+            for v in open {
+                if phase_done(r, c.term, p, d.score_calc_count) { return }
+                let _ = d.insert_best(lv, v)
+                let sc = d.score()
+                r.step_done(mut p, d, sc)
+            }
+        }
+    }
+}
+
+fn construct_basic<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: Construction) {
     let p = Progress.start(now(), d.score_calc_count, d.score())
     let last = d.score()
     let queue = pending_entities(d, c.kind)
@@ -404,7 +450,7 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
         // Never run an unbounded local search.
         term = Termination { unimproved_steps: 10000 }
     }
-    let sels: Vec<Selector> = if ls.selectors.is_empty() { [Selector.change(), Selector.swap()] } else { ls.selectors.clone() }
+    let sels: Vec<Selector> = if ls.selectors.is_empty() { default_selectors(d.model) } else { ls.selectors.clone() }
     let mv = Movable.of(d)
     let acc = AcceptorState.new(ls.acceptor, step_score)
     let limit = std.num.max(ls.accepted_count_limit, 1)

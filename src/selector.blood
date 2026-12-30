@@ -1,7 +1,10 @@
 namespace bloodfold
 
 @derive(Copy, std.Eq, std.Show)
-pub enum SelectorKind { Change, Swap, PillarChange, PillarSwap }
+pub enum SelectorKind {
+    Change, Swap, PillarChange, PillarSwap,
+    ListChange, ListSwap, SubListChange, SubListSwap, TwoOpt, RuinRecreate,
+}
 
 /// One move selector of a local search phase, picked at random in proportion to `weight`.
 /// `var` / `class` restrict it to one variable / entity class (-1: any).
@@ -13,15 +16,45 @@ pub struct Selector {
     class: i64 = -1,
     /// Upper bound on sub-pillar size for pillar moves (0: no bound).
     max_pillar: u64 = 0,
+    /// Restricts list moves to one list variable (-1: any).
+    list: i64 = -1,
+    /// Upper bound on sublist length (0: no bound).
+    max_sub: u64 = 0,
+    /// How many values a ruin-and-recreate move takes out (0: up to 5, at random).
+    ruin: u64 = 0,
 }
 
 pub fn Selector.change() -> Selector { Selector { kind: .Change } }
 pub fn Selector.swap() -> Selector { Selector { kind: .Swap } }
 pub fn Selector.pillar_change() -> Selector { Selector { kind: .PillarChange } }
 pub fn Selector.pillar_swap() -> Selector { Selector { kind: .PillarSwap } }
+pub fn Selector.list_change() -> Selector { Selector { kind: .ListChange } }
+pub fn Selector.list_swap() -> Selector { Selector { kind: .ListSwap } }
+pub fn Selector.sublist_change() -> Selector { Selector { kind: .SubListChange } }
+pub fn Selector.sublist_swap() -> Selector { Selector { kind: .SubListSwap } }
+pub fn Selector.two_opt() -> Selector { Selector { kind: .TwoOpt } }
+pub fn Selector.ruin_recreate() -> Selector { Selector { kind: .RuinRecreate } }
 
-/// Entities the solver may change, per class.
-pub struct Movable { ents: Vec<Vec<i64>> }
+/// Timefold's defaults: change and swap for basic variables; list change, list swap, sublist
+/// change, sublist swap and 2-opt for list variables.
+pub fn default_selectors<S>(m: Model<S>) -> Vec<Selector> {
+    let out: Vec<Selector> = []
+    if !m.vars.is_empty() {
+        out.push(Selector.change())
+        out.push(Selector.swap())
+    }
+    if !m.lists.is_empty() {
+        out.push(Selector.list_change())
+        out.push(Selector.list_swap())
+        out.push(Selector.sublist_change())
+        out.push(Selector.sublist_swap())
+        out.push(Selector.two_opt())
+    }
+    out
+}
+
+/// Entities the solver may change, per class; list owners the solver may change, per list.
+pub struct Movable { ents: Vec<Vec<i64>>, owners: Vec<Vec<i64>> }
 
 pub fn Movable.of<S, C>(d: Director<S, C>) -> Movable {
     let ents: Vec<Vec<i64>> = []
@@ -34,7 +67,15 @@ pub fn Movable.of<S, C>(d: Director<S, C>) -> Movable {
         }
         ents.push(list)
     }
-    Movable { ents }
+    let owners: Vec<Vec<i64>> = []
+    for l in d.model.lists {
+        let list: Vec<i64> = []
+        for e in 0..d.model.classes[l.class.to_u64()].count {
+            if !d.sol.pinned[l.class.to_u64()][e] { list.push(e.to_i64()) }
+        }
+        owners.push(list)
+    }
+    Movable { ents, owners }
 }
 
 fn pick_var<S, C>(d: Director<S, C>, mv: Movable, sel: Selector, mut rng: std.rand.Rng) -> i64 {
@@ -103,8 +144,107 @@ fn sub_pillar(move p: Vec<i64>, max: u64, mut rng: std.rand.Rng) -> Vec<i64> {
     p
 }
 
+fn is_list_kind(k: SelectorKind) -> bool {
+    match k {
+        .Change => false, .Swap => false, .PillarChange => false, .PillarSwap => false,
+        _ => true,
+    }
+}
+
+fn rand_upto(n: u64, mut rng: std.rand.Rng) -> u64 { rng.below(n + 1) }
+
+/// A random list move for `sel`.
+fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: std.rand.Rng) -> Option<Move> {
+    if d.model.lists.is_empty() { return .None }
+    let lv = if sel.list >= 0 { sel.list.to_u32() } else { rng.below(d.model.lists.len()).to_u32() }
+    let li = lv.to_u64()
+    let owners = mv.owners[li]
+    if owners.is_empty() { return .None }
+    let nv = d.model.classes[d.model.lists[li].value_class.to_u64()].count
+    if nv == 0 { return .None }
+    let lm: ListMove = match sel.kind {
+        .ListChange => {
+            let v = rng.below(nv).to_i64()
+            let te = rand_elem(owners, mut rng)
+            let o = d.sol.owner[li][v.to_u64()]
+            if o == UNASSIGNED {
+                .Assign { lv, v, te, ti: rand_upto(d.sol.lists[li][te.to_u64()].len(), mut rng) }
+            } else {
+                let fi = d.sol.pos[li][v.to_u64()].to_u64()
+                if d.model.lists[li].allows_unassigned && rng.below(20) == 0 {
+                    .Unassign { lv, e: o, i: fi }
+                } else {
+                    let tl = d.sol.lists[li][te.to_u64()].len()
+                    let room = if te == o { tl - 1 } else { tl }
+                    .Change { lv, fe: o, fi, te, ti: rand_upto(room, mut rng) }
+                }
+            }
+        },
+        .ListSwap => {
+            let a = rng.below(nv).to_i64()
+            let b = rng.below(nv).to_i64()
+            let oa = d.sol.owner[li][a.to_u64()]
+            let ob = d.sol.owner[li][b.to_u64()]
+            if oa == UNASSIGNED || ob == UNASSIGNED { return .None }
+            .Swap { lv, e1: oa, i1: d.sol.pos[li][a.to_u64()].to_u64(), e2: ob, i2: d.sol.pos[li][b.to_u64()].to_u64() }
+        },
+        .SubListChange => {
+            let fe = rand_elem(owners, mut rng)
+            let fl = d.sol.lists[li][fe.to_u64()].len()
+            if fl == 0 { return .None }
+            let fi = rng.below(fl)
+            let cap = if sel.max_sub > 0 { std.num.min(sel.max_sub, fl - fi) } else { fl - fi }
+            let len = 1 + rng.below(cap)
+            let te = rand_elem(owners, mut rng)
+            let tl = d.sol.lists[li][te.to_u64()].len()
+            let room = if te == fe { tl - len } else { tl }
+            .SubChange { lv, fe, fi, len, te, ti: rand_upto(room, mut rng), rev: rng.below(2) == 0 }
+        },
+        .SubListSwap => {
+            let e1 = rand_elem(owners, mut rng)
+            let e2 = rand_elem(owners, mut rng)
+            let n1 = d.sol.lists[li][e1.to_u64()].len()
+            let n2 = d.sol.lists[li][e2.to_u64()].len()
+            if n1 == 0 || n2 == 0 { return .None }
+            let i1 = rng.below(n1)
+            let i2 = rng.below(n2)
+            let c1 = if sel.max_sub > 0 { std.num.min(sel.max_sub, n1 - i1) } else { n1 - i1 }
+            let c2 = if sel.max_sub > 0 { std.num.min(sel.max_sub, n2 - i2) } else { n2 - i2 }
+            .SubSwap { lv, e1, i1, l1: 1 + rng.below(c1), e2, i2, l2: 1 + rng.below(c2), rev: rng.below(2) == 0 }
+        },
+        .TwoOpt => {
+            let e = rand_elem(owners, mut rng)
+            let n = d.sol.lists[li][e.to_u64()].len()
+            if n < 2 { return .None }
+            let i = rng.below(n - 1)
+            let j = i + 2 + rng.below(n - i - 1)
+            .TwoOpt { lv, e, i, j: std.num.min(j, n) }
+        },
+        _ => {
+            let k = if sel.ruin > 0 { sel.ruin } else { 1 + rng.below(5) }
+            let values: Vec<i64> = []
+            for _ in 0..(k * 3) {
+                if values.len() >= k { break }
+                let v = rng.below(nv).to_i64()
+                if d.sol.owner[li][v.to_u64()] != UNASSIGNED && !values.contains(v) { values.push(v) }
+            }
+            .RuinRecreate { lv, values }
+        },
+    }
+    .Some(.List(lm))
+}
+
 /// Generates one random move for `sel`, or `.None` when it found no doable one.
 pub fn Selector.random_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: std.rand.Rng) -> Option<Move> {
+    if is_list_kind(sel.kind) {
+        for _ in 0..10 {
+            let m = list_move(sel, d, mv, mut rng)
+            if m is .Some(x) {
+                if d.is_doable(x) { return m }
+            }
+        }
+        return .None
+    }
     for _ in 0..10 {
         let m: Option<Move> = match sel.kind {
             .Change => {
@@ -142,6 +282,7 @@ pub fn Selector.random_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable,
                 let pb = sub_pillar(pillar_of(d, list, vars, b), sel.max_pillar, mut rng)
                 .Some(.PillarSwap { class: c.to_u32(), a: pa, b: pb })
             },
+            _ => .None,
         }
         if m is .Some(x) {
             if d.is_doable(x) { return m }

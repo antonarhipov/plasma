@@ -54,6 +54,75 @@ fn move_hash(m: Move) -> i64 {
             for x in moves { h = mix(h, move_hash(x)) }
             h
         },
+        .List(lm) => list_hash(lm),
+    }
+}
+
+fn list_hash(m: ListMove) -> i64 {
+    match m {
+        .Set { lv, ents, lists } => {
+            let h = mix(10, lv.to_i64())
+            for l in lists {
+                for v in l { h = mix(h, v) }
+                h = mix(h, -1)
+            }
+            h
+        },
+        .Change { lv, fe, fi, te, ti } => mix(mix(mix(mix(mix(11, lv.to_i64()), fe), fi.to_i64()), te), ti.to_i64()),
+        .Swap { lv, e1, i1, e2, i2 } => mix(mix(mix(mix(mix(12, lv.to_i64()), e1), i1.to_i64()), e2), i2.to_i64()),
+        .SubChange { lv, fe, fi, len, te, ti, rev } => mix(mix(mix(mix(mix(13, fe), fi.to_i64()), len.to_i64()), te), ti.to_i64()),
+        .SubSwap { lv, e1, i1, l1, e2, i2, l2, rev } => mix(mix(mix(mix(mix(14, e1), i1.to_i64()), l1.to_i64()), e2), i2.to_i64()),
+        .TwoOpt { lv, e, i, j } => mix(mix(mix(15, e), i.to_i64()), j.to_i64()),
+        .Assign { lv, v, te, ti } => mix(mix(mix(16, v), te), ti.to_i64()),
+        .Unassign { lv, e, i } => mix(mix(17, e), i.to_i64()),
+        .RuinRecreate { lv, values } => {
+            let h: i64 = 18
+            for v in values { h = mix(h, v) }
+            h
+        },
+    }
+}
+
+fn list_at<S, C>(d: Director<S, C>, lv: u32, e: i64, i: u64) -> i64 {
+    let l = d.sol.lists[lv.to_u64()][e.to_u64()]
+    if i < l.len() { l[i] } else { -1 }
+}
+
+/// Tabu attributes of a list move: the owner entities it touches and the values it moves.
+fn list_keys<S, C>(d: Director<S, C>, m: ListMove, mut ents: Vec<i64>, mut vals: Vec<i64>) {
+    match m {
+        .Set { lv, ents: es, lists } => {
+            let oc = d.model.lists[lv.to_u64()].class
+            for e in es { ents.push(ent_key(oc, e)) }
+        },
+        .Change { lv, fe, fi, te, ti } => {
+            let oc = d.model.lists[lv.to_u64()].class
+            ents.push(ent_key(oc, fe))
+            ents.push(ent_key(oc, te))
+            vals.push(val_key(1000000 + lv, list_at(d, lv, fe, fi)))
+        },
+        .Swap { lv, e1, i1, e2, i2 } => {
+            vals.push(val_key(1000000 + lv, list_at(d, lv, e1, i1)))
+            vals.push(val_key(1000000 + lv, list_at(d, lv, e2, i2)))
+        },
+        .SubChange { lv, fe, fi, len, te, ti, rev } => {
+            let oc = d.model.lists[lv.to_u64()].class
+            ents.push(ent_key(oc, fe))
+            ents.push(ent_key(oc, te))
+            vals.push(val_key(1000000 + lv, list_at(d, lv, fe, fi)))
+        },
+        .SubSwap { lv, e1, i1, l1, e2, i2, l2, rev } => {
+            vals.push(val_key(1000000 + lv, list_at(d, lv, e1, i1)))
+            vals.push(val_key(1000000 + lv, list_at(d, lv, e2, i2)))
+        },
+        .TwoOpt { lv, e, i, j } => {
+            vals.push(val_key(1000000 + lv, list_at(d, lv, e, i)))
+        },
+        .Assign { lv, v, te, ti } => { vals.push(val_key(1000000 + lv, v)) },
+        .Unassign { lv, e, i } => { vals.push(val_key(1000000 + lv, list_at(d, lv, e, i))) },
+        .RuinRecreate { lv, values } => {
+            for v in values { vals.push(val_key(1000000 + lv, v)) }
+        },
     }
 }
 
@@ -87,6 +156,7 @@ fn collect_keys<S, C>(d: Director<S, C>, m: Move, mut ents: Vec<i64>, mut vals: 
         .Multi { moves } => {
             for x in moves { collect_keys(d, x, mut ents, mut vals) }
         },
+        .List(lm) => list_keys(d, lm, mut ents, mut vals),
     }
 }
 
