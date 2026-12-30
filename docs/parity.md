@@ -167,6 +167,48 @@ CE can still show is each constraint's total: the Java bench scores with a provi
 one constraint at a time (bench `explain` reads an assignment from stdin). On five random
 employee assignments, every constraint's total equals bloodfold's.
 
+## Remaining differences, and why none is a behavioural gap
+
+Every difference left between bloodfold and Timefold CE 2.9.0 falls in one of three groups.
+
+**1. Random choices that Timefold also makes at random.** Bloodfold implements the same
+decisions; only the random stream differs.
+- *Ties between equally good moves.* Timefold's forager (`AcceptedLocalSearchForager`) picks
+  among tied finalists with `workingRandom.nextInt(finalists)`, and bloodfold picks uniformly
+  too. Timefold's tie-breaking is random by design, so the only way to make the two traces
+  agree past a tie would be to copy Timefold's internal random stream. With ties removed (the
+  `tb` tie-break constraint), the traces agree to the end and the solutions are identical.
+- *Ruin and recreate.* Timefold always selects ruined entities at random, whatever the
+  selection order (`SelectionOrder.fromRandomSelectionBoolean(true)` in its factory). These
+  are the same in bloodfold:
+  - the count range;
+  - the per-slot draw attempts;
+  - the bail-out to no move;
+  - the recreate placer.
+
+  Equality can therefore only be distributional, and the five-seed averages agree (-36.8 and
+  -35.8). The recreate step on its own is deterministic and matches: it is the queued entity
+  placer, cross-checked through construction.
+- *Simulated annealing and random selection order.* Their formulas match line for line
+  (temperature = start × (1 - time gradient), acceptance = product over levels of
+  exp(-Δ / T)); their outcomes are random on both sides.
+
+**2. Enterprise-only in Timefold 2.x.** Score analysis and indictments refuse to run in CE
+2.9.0. Bloodfold offers them anyway. Only per-constraint totals can be compared, and those
+match.
+
+**3. API shape forced by Blood, same behaviour.**
+- *SolverManager jobs.* They are plain data that build their problem inside the worker, and
+  results come back as data. Blood can't move a `Model` or a function pointer across tasks.
+  What a job does matches Timefold: solve in parallel, stop one or all jobs, report status,
+  and add problem changes while solving (`src/manager_tests.blood`).
+- *Problem changes.* They are data (`FactChange`) handled by a function in the config, not
+  capturing closures, because Blood's stored functions can't capture. What happens is the
+  same: changes apply between steps to the best solution, and the phases restart from a warm
+  start with pinning. That warm start is cross-checked above, solution for solution.
+
+Nothing in Timefold CE's core behaviour is left without a cross-check or one of these reasons.
+
 ## Different by design
 
 - Objects are indices, not Java objects; facts live in a user type `S`, variable values in
