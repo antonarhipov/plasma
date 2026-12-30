@@ -62,3 +62,29 @@ test "solves a small routing problem" {
     for e in 0..3 { total += r.sol.list_len(bloodfold.examples.vrp.L_VISITS, e.to_i64()) }
     assert total == 25
 }
+
+test "the returned routes are the best ones found" (seed: u64) {
+    let f = bloodfold.examples.vrp.generate(4, 30, seed + 40)
+    let m = bloodfold.examples.vrp.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    // Simulated annealing wanders off the best solution, so the final state differs from it.
+    let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
+        term: bloodfold.Termination { steps: 1500 },
+        seed,
+        phases: [
+            .Construction(bloodfold.Construction {}),
+            .LocalSearch(bloodfold.LocalSearch { acceptor: .SimulatedAnnealing { start: bloodfold.Score.hard_soft(50, 500) } }),
+        ],
+    }
+    let r = bloodfold.solve(move m, move s, bloodfold.examples.vrp.constraints(), cfg)
+    assert r.score == r.stats.best
+    assert r.score.without_init() == bloodfold.examples.vrp.easy_score(r.sol)
+    let lv = bloodfold.examples.vrp.L_VISITS
+    for e in 0..4 {
+        let l = r.sol.list(lv, e.to_i64())
+        for i in 0..l.len {
+            assert r.sol.owner(lv, l[i]) == e.to_i64()
+            assert r.sol.index(lv, l[i]) == i.to_i64()
+        }
+    }
+}

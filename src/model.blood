@@ -348,6 +348,23 @@ pub fn Sol.set_list<S>(mut s: Sol<S>, lv: u32, e: i64, values: Vec<i64>) {
     s.lists[li][e.to_u64()] = values.clone()
 }
 
+/// Rebuilds owner and position indexes from the list contents.
+pub fn Sol.reindex_lists<S>(mut s: Sol<S>) {
+    for li in 0..s.lists.len() {
+        for v in 0..s.owner[li].len() {
+            s.owner[li][v] = UNASSIGNED
+            s.pos[li][v] = UNASSIGNED
+        }
+        for e in 0..s.lists[li].len() {
+            for i in 0..s.lists[li][e].len() {
+                let v = s.lists[li][e][i].to_u64()
+                s.owner[li][v] = e.to_i64()
+                s.pos[li][v] = i.to_i64()
+            }
+        }
+    }
+}
+
 /// Pins the first `n` elements of entity `e`'s list.
 pub fn Sol.pin_prefix<S>(mut s: Sol<S>, lv: u32, e: i64, n: u64) {
     s.pinned_prefix[lv.to_u64()][e.to_u64()] = n

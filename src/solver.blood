@@ -92,6 +92,8 @@ pub struct Stats {
     moves: u64,
     score_calcs: u64,
     corruptions: u64,
+    /// The best score the run saw (the returned solution's score).
+    best: Score,
 }
 
 /// The outcome of a solve: the best solution found, with its model and calculator.
@@ -110,6 +112,7 @@ pub struct Run<S> {
     p: Progress,
     best: Score,
     best_vars: Vec<Vec<i64>>,
+    best_lists: Vec<Vec<Vec<i64>>>,
     rng: std.rand.Rng,
     env: EnvMode,
     corruptions: u64,
@@ -141,6 +144,7 @@ fn Run.step_done<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, d: Director
     if score.better_than(r.best) {
         r.best = score
         r.best_vars = d.sol.vars.clone()
+        if !d.model.lists.is_empty() { r.best_lists = d.sol.lists.clone() }
         r.p.best = score
         r.p.best_step = r.p.steps
         r.p.best_ns = now()
@@ -188,6 +192,7 @@ pub fn solve<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move ca
         p: Progress.start(now(), 0, start),
         best: start,
         best_vars: d.sol.vars.clone(),
+        best_lists: d.sol.lists.clone(),
         rng: std.rand.seeded(cfg.seed),
         env: cfg.env,
         corruptions: 0,
@@ -208,10 +213,7 @@ pub fn solve<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move ca
         }
     }
     // Restore the best solution into the director.
-    if d.sol.vars != r.best_vars {
-        d.sol.vars = r.best_vars.clone()
-        d.reset()
-    }
+    restore_best(r, mut d)
     let score = d.score()
     let end = now()
     let stats = Stats {
@@ -221,10 +223,19 @@ pub fn solve<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move ca
         moves: r.p.moves,
         score_calcs: d.score_calc_count,
         corruptions: r.corruptions,
+        best: r.best,
     }
     let note = r.note.clone()
     let Director { model, sol, calc, .. } = move d
     Solved<S, C> { model, sol, calc, score, stats, corruption_note: note }
+}
+
+fn restore_best<S, C: ScoreCalc<S>>(r: Run<S>, mut d: Director<S, C>) {
+    if d.sol.vars == r.best_vars && d.sol.lists == r.best_lists { return }
+    d.sol.vars = r.best_vars.clone()
+    d.sol.lists = r.best_lists.clone()
+    d.sol.reindex_lists()
+    d.reset()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -527,10 +538,7 @@ fn exhaustive<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ex: Exha
     let best_local: Option<Score> = .None
     dfs(mut r, mut p, mut d, ex, slots, 0, mut best_local)
     // Leave the best complete assignment in place for later phases.
-    if d.sol.vars != r.best_vars {
-        d.sol.vars = r.best_vars.clone()
-        d.reset()
-    }
+    restore_best(r, mut d)
 }
 
 fn dfs<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, mut d: Director<S, C>, ex: Exhaustive, slots: Vec<(u32, i64)>, depth: u64, mut best_local: Option<Score>) {
