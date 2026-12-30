@@ -1,0 +1,244 @@
+/// Employee shift scheduling: assign an employee to each shift (constraints in the spirit of the
+/// Timefold employee-scheduling quickstart, plus consecutive-day and balance rules; the data is
+/// generated). The employee variable is nullable: an unassigned shift costs a medium point.
+namespace bloodfold.examples.employees
+
+pub struct Staff {
+    // Employees
+    skills: Vec<i64>,
+    // Shifts
+    day: Vec<i64>,
+    start: Vec<i64>,
+    end: Vec<i64>,
+    skill: Vec<i64>,
+    // Unavailability (employee, day)
+    un_emp: Vec<i64>,
+    un_day: Vec<i64>,
+    // Preferences (employee, day, +1 desired / -1 undesired)
+    pr_emp: Vec<i64>,
+    pr_day: Vec<i64>,
+    pr_kind: Vec<i64>,
+}
+
+pub const SHIFT: u32 = 0
+pub const EMPLOYEE: u32 = 1
+pub const UNAVAILABLE: u32 = 2
+pub const PREFERENCE: u32 = 3
+pub const V_EMP: u32 = 0
+
+pub fn generate(employees: u64, days: u64, seed: u64) -> Staff {
+    let r = std.rand.seeded(seed)
+    let s = Staff {
+        skills: [], day: [], start: [], end: [], skill: [], un_emp: [], un_day: [],
+        pr_emp: [], pr_day: [], pr_kind: [],
+    }
+    for _ in 0..employees {
+        // Every employee has one or two of four skills.
+        let a = r.below(4).to_i64()
+        let b = r.below(4).to_i64()
+        s.skills.push(std.num.max(1, (1 << a) | (1 << b)))
+    }
+    for d in 0..days {
+        let base = d.to_i64() * 1440
+        // Morning, afternoon and night shifts, two of each.
+        for k in 0..6 {
+            let slot = k.to_i64() / 2
+            s.day.push(d.to_i64())
+            s.start.push(base + 6 * 60 + slot * 8 * 60)
+            s.end.push(base + 14 * 60 + slot * 8 * 60)
+            s.skill.push(r.below(4).to_i64())
+        }
+    }
+    for e in 0..employees {
+        if r.below(3) == 0 {
+            s.un_emp.push(e.to_i64())
+            s.un_day.push(r.below(days).to_i64())
+        }
+        s.pr_emp.push(e.to_i64())
+        s.pr_day.push(r.below(days).to_i64())
+        s.pr_kind.push(if r.below(2) == 0 { 1 } else { -1 })
+    }
+    s
+}
+
+pub fn model(s: Staff) -> bloodfold.Model<Staff> {
+    let m = bloodfold.Model.new<Staff>()
+    let _ = m.entity("Shift", s.day.len())
+    let _ = m.fact("Employee", s.skills.len())
+    let _ = m.fact("Unavailable", s.un_emp.len())
+    let _ = m.fact("Preference", s.pr_emp.len())
+    let _ = m.nullable_var("employee", SHIFT, EMPLOYEE)
+    m
+}
+
+
+pub fn emp(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { s.val(V_EMP, t.a()) }
+pub fn day(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { s.facts.day[t.a().to_u64()] }
+pub fn start(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { s.facts.start[t.a().to_u64()] }
+pub fn end(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { s.facts.end[t.a().to_u64()] }
+fn un_emp(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { s.facts.un_emp[t.a().to_u64()] }
+fn un_day(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { s.facts.un_day[t.a().to_u64()] }
+fn pr_emp(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { s.facts.pr_emp[t.last().to_u64()] }
+fn pr_day(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { s.facts.pr_day[t.last().to_u64()] }
+fn first_b(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { t.b() }
+
+fn missing_skill(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> bool {
+    let need = s.facts.skill[t.a().to_u64()]
+    (s.facts.skills[emp(s, t).to_u64()] & (1 << need)) == 0
+}
+
+fn overlap_minutes(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 {
+    let a = t.a().to_u64()
+    let b = t.b().to_u64()
+    std.num.min(s.facts.end[a], s.facts.end[b]) - std.num.max(s.facts.start[a], s.facts.start[b])
+}
+
+/// b starts after a ends, but less than 10 hours later.
+fn short_rest(s: bloodfold.Sol<Staff>, a: bloodfold.Tuple, b: bloodfold.Tuple) -> bool {
+    let gap = s.facts.start[b.a().to_u64()] - s.facts.end[a.a().to_u64()]
+    gap >= 0 && gap < 600
+}
+
+fn rest_shortfall(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 {
+    600 - (s.facts.start[t.b().to_u64()] - s.facts.end[t.a().to_u64()])
+}
+
+fn more_than_one(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> bool { t.c() > 1 }
+fn extra(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { t.c() - 1 }
+fn unassigned(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> bool { s.val(V_EMP, t.a()) == bloodfold.UNASSIGNED }
+fn desired(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> bool { s.facts.pr_kind[t.b().to_u64()] > 0 }
+fn undesired(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> bool { s.facts.pr_kind[t.b().to_u64()] < 0 }
+fn one(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { 1 }
+fn run_cost(len: i64) -> i64 { std.num.max(0, len - 3) }
+fn second(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { t.b() }
+fn first(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { t.a() }
+fn over_three(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> bool { t.b() > 3 }
+fn above_three(s: bloodfold.Sol<Staff>, t: bloodfold.Tuple) -> i64 { t.b() - 3 }
+
+pub fn constraints() -> bloodfold.Network<Staff> {
+    let n = bloodfold.Network.new<Staff>(.HardMediumSoft)
+    let hard = bloodfold.Score.hard_medium_soft(1, 0, 0)
+    let medium = bloodfold.Score.hard_medium_soft(0, 1, 0)
+    let soft = bloodfold.Score.hard_medium_soft(0, 0, 1)
+    let shifts = n.for_each(SHIFT)
+
+    let ms = n.filter(shifts, missing_skill)
+    let _ = n.penalize(ms, "Missing required skill", hard)
+
+    let ov = n.for_each_unique_pair(SHIFT, [
+        bloodfold.Joiner.equal(emp, emp),
+        bloodfold.Joiner.overlapping(start, end, start, end),
+    ])
+    let _ = n.penalize_by(ov, "Overlapping shifts", hard, overlap_minutes)
+
+    let rest = n.join(shifts, shifts, [bloodfold.Joiner.equal(emp, emp), bloodfold.Joiner.filtering(short_rest)])
+    let _ = n.penalize_by(rest, "At least 10 hours between shifts", hard, rest_shortfall)
+
+    let per_day = n.group_by(shifts, [emp, day], [bloodfold.Collector.count()])
+    let busy = n.filter(per_day, more_than_one)
+    let _ = n.penalize_by(busy, "One shift per day", hard, extra)
+
+    let un = n.if_exists_class(shifts, UNAVAILABLE, [
+        bloodfold.Joiner.equal(emp, un_emp),
+        bloodfold.Joiner.equal(day, un_day),
+    ])
+    let _ = n.penalize(un, "Unavailable employee", hard)
+
+    let all = n.for_each_including_unassigned(SHIFT)
+    let open = n.filter(all, unassigned)
+    let _ = n.penalize(open, "Unassigned shift", medium)
+
+    let pref = n.join_class(shifts, PREFERENCE, [bloodfold.Joiner.equal(emp, pr_emp), bloodfold.Joiner.equal(day, pr_day)])
+    let want = n.filter(pref, desired)
+    let _ = n.reward(want, "Desired day", soft)
+    let avoid = n.filter(pref, undesired)
+    let _ = n.penalize(avoid, "Undesired day", soft)
+
+    let runs = n.group_by(shifts, [emp], [.ConsecutiveRuns { seq: day, cost: run_cost }])
+    let _ = n.penalize_by(runs, "Long consecutive runs", soft, second)
+
+    let worked = n.distinct(n.map(shifts, [emp, day]))
+    let days = n.group_by(worked, [first], [bloodfold.Collector.count()])
+    let many = n.filter(days, over_three)
+    let _ = n.penalize_by(many, "More than three working days", soft, above_three)
+
+    let bal = n.group_by(shifts, [], [.LoadBalance { item: emp, load: one }])
+    let _ = n.penalize_by(bal, "Balance shifts", soft, first)
+    n
+}
+
+/// The same constraints, computed from scratch.
+pub fn easy_score(s: bloodfold.Sol<Staff>) -> bloodfold.Score {
+    let hard: i64 = 0
+    let medium: i64 = 0
+    let soft: i64 = 0
+    let n = s.facts.day.len()
+    let ne = s.facts.skills.len()
+    let per_emp_days: Vec<Set<i64>> = []
+    let load: Vec<i64> = Vec.filled<i64>(ne, 0)
+    for _ in 0..ne { per_emp_days.push(Set.new()) }
+    let per_day: Map<(i64, i64), i64> = Map.new()
+    for a in 0..n {
+        let ea = s.val(V_EMP, a.to_i64())
+        if ea < 0 {
+            medium -= 1
+            continue
+        }
+        let need = s.facts.skill[a]
+        if (s.facts.skills[ea.to_u64()] & (1 << need)) == 0 { hard -= 1 }
+        for b in 0..n {
+            if s.val(V_EMP, b.to_i64()) != ea { continue }
+            if a < b {
+                let ov = std.num.min(s.facts.end[a], s.facts.end[b]) - std.num.max(s.facts.start[a], s.facts.start[b])
+                if ov > 0 { hard -= ov }
+            }
+            let gap = s.facts.start[b] - s.facts.end[a]
+            if gap >= 0 && gap < 600 { hard -= 600 - gap }
+        }
+        let key = (ea, s.facts.day[a])
+        let c = per_day.lookup(key) ?? 0
+        per_day.insert(key, c + 1)
+        for u in 0..s.facts.un_emp.len() {
+            if s.facts.un_emp[u] == ea && s.facts.un_day[u] == s.facts.day[a] {
+                hard -= 1
+                break
+            }
+        }
+        for p in 0..s.facts.pr_emp.len() {
+            if s.facts.pr_emp[p] == ea && s.facts.pr_day[p] == s.facts.day[a] {
+                soft += s.facts.pr_kind[p]
+            }
+        }
+        let _ = per_emp_days[ea.to_u64()].insert(s.facts.day[a])
+        load[ea.to_u64()] += 1
+    }
+    for c in per_day.values_view() {
+        if c > 1 { hard -= c - 1 }
+    }
+    let items: i64 = 0
+    let sum: i64 = 0
+    let sq: i64 = 0
+    for e in 0..ne {
+        let ds: Vec<i64> = per_emp_days[e].items_view().to_vec()
+        ds.sort()
+        let len: i64 = 0
+        let prev: i64 = 0
+        for x in ds {
+            if len > 0 && x == prev + 1 { len += 1 } else {
+                soft -= std.num.max(0, len - 3)
+                len = 1
+            }
+            prev = x
+        }
+        soft -= std.num.max(0, len - 3)
+        let worked = per_emp_days[e].len().to_i64()
+        if worked > 3 { soft -= worked - 3 }
+        if load[e] > 0 {
+            items += 1
+            sum += load[e]
+            sq += load[e] * load[e]
+        }
+    }
+    if items > 0 { soft -= items * sq - sum * sum }
+    bloodfold.Score.hard_medium_soft(hard, medium, soft)
+}

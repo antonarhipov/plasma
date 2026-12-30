@@ -1,0 +1,63 @@
+namespace bloodfold.examples.school_tests
+
+
+fn small() -> bloodfold.examples.school.School {
+    bloodfold.examples.school.generate(5, 4, 3, 40, 6, 4, 11)
+}
+
+test "network matches easy score on random assignments" (seed: u64) {
+    let f = small()
+    let m = bloodfold.examples.school.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let r = std.rand.seeded(seed)
+    let n = s.count(bloodfold.examples.school.LESSON)
+    for e in 0..n {
+        // Leave some lessons unassigned to exercise for_each filtering.
+        if r.below(10) == 0 { continue }
+        s.assign(bloodfold.examples.school.V_TS, e.to_i64(), r.below(20).to_i64())
+        s.assign(bloodfold.examples.school.V_ROOM, e.to_i64(), r.below(3).to_i64())
+    }
+    let net = bloodfold.examples.school.constraints()
+    let d = bloodfold.Director.new(move m, move s, move net)
+    assert d.score().without_init() == bloodfold.examples.school.easy_score(d.sol)
+    // Random changes and swaps, checked after each one.
+    for _ in 0..300 {
+        let e = r.below(n).to_i64()
+        if r.below(3) == 0 {
+            let b = r.below(n).to_i64()
+            let _ = d.do_move(bloodfold.Move.swap(bloodfold.examples.school.LESSON, e, b))
+        } else {
+            let v = if r.below(2) == 0 { bloodfold.examples.school.V_TS } else { bloodfold.examples.school.V_ROOM }
+            let range = if v == bloodfold.examples.school.V_TS { 20 } else { 3 }
+            let to = if r.below(15) == 0 { bloodfold.UNASSIGNED } else { r.below(range).to_i64() }
+            d.set(v, e, to)
+        }
+        assert d.score().without_init() == bloodfold.examples.school.easy_score(d.sol)
+    }
+}
+
+test "solves a small timetable without hard conflicts" {
+    let f = small()
+    let m = bloodfold.examples.school.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let cfg = bloodfold.SolverConfig<bloodfold.examples.school.School> {
+        term: bloodfold.Termination { steps: 3000 },
+        env: .StepAssert,
+    }
+    let r = bloodfold.solve(move m, move s, bloodfold.examples.school.constraints(), cfg)
+    assert r.stats.corruptions == 0
+    assert r.score.is_feasible()
+    assert r.score.without_init() == bloodfold.examples.school.easy_score(r.sol)
+}
+
+test "full assert on the streams network" {
+    let f = bloodfold.examples.school.generate(2, 3, 2, 10, 3, 2, 5)
+    let m = bloodfold.examples.school.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let cfg = bloodfold.SolverConfig<bloodfold.examples.school.School> {
+        term: bloodfold.Termination { steps: 300 },
+        env: .FullAssert,
+    }
+    let r = bloodfold.solve(move m, move s, bloodfold.examples.school.constraints(), cfg)
+    assert r.stats.corruptions == 0
+}

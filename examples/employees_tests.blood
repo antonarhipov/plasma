@@ -1,0 +1,42 @@
+namespace bloodfold.examples.employees_tests
+
+test "network matches easy score on random assignments" (seed: u64) {
+    let f = bloodfold.examples.employees.generate(6, 7, seed + 3)
+    let m = bloodfold.examples.employees.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let r = std.rand.seeded(seed)
+    let n = s.count(bloodfold.examples.employees.SHIFT)
+    let ne = s.count(bloodfold.examples.employees.EMPLOYEE)
+    for e in 0..n {
+        if r.below(8) == 0 { continue }
+        s.assign(bloodfold.examples.employees.V_EMP, e.to_i64(), r.below(ne).to_i64())
+    }
+    let net = bloodfold.examples.employees.constraints()
+    let d = bloodfold.Director.new(move m, move s, move net)
+    assert d.score().without_init() == bloodfold.examples.employees.easy_score(d.sol)
+    for _ in 0..300 {
+        let e = r.below(n).to_i64()
+        if r.below(3) == 0 {
+            let b = r.below(n).to_i64()
+            let _ = d.do_move(bloodfold.Move.swap(bloodfold.examples.employees.SHIFT, e, b))
+        } else {
+            let to = if r.below(10) == 0 { bloodfold.UNASSIGNED } else { r.below(ne).to_i64() }
+            d.set(bloodfold.examples.employees.V_EMP, e, to)
+        }
+        assert d.score().without_init() == bloodfold.examples.employees.easy_score(d.sol)
+    }
+}
+
+test "schedules a week" {
+    let f = bloodfold.examples.employees.generate(10, 7, 1)
+    let m = bloodfold.examples.employees.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let cfg = bloodfold.SolverConfig<bloodfold.examples.employees.Staff> {
+        term: bloodfold.Termination { steps: 4000 },
+        env: .StepAssert,
+    }
+    let r = bloodfold.solve(move m, move s, bloodfold.examples.employees.constraints(), cfg)
+    assert r.stats.corruptions == 0
+    assert r.score.without_init() == bloodfold.examples.employees.easy_score(r.sol)
+    assert r.score.hard() == 0
+}

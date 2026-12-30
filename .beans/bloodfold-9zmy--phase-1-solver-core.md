@@ -1,10 +1,11 @@
 ---
 # bloodfold-9zmy
 title: 'Phase 1: Solver core'
-status: todo
+status: in-progress
 type: epic
+priority: normal
 created_at: 2026-12-30T00:31:07Z
-updated_at: 2026-12-30T00:31:07Z
+updated_at: 2026-12-30T00:46:08Z
 parent: bloodfold-dsmh
 blocked_by:
     - bloodfold-debj

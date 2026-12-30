@@ -1,0 +1,1021 @@
+namespace bloodfold
+
+/// "No record": an empty slot in the network's index arrays.
+pub const NIL: u32 = 4294967295
+
+/// A constraint stream tuple: up to four elements. An element is an entity or fact index (for
+/// streams that come from `for_each`) or a computed value (keys and results of `group_by`,
+/// `map`).
+@derive(Copy, std.Eq, std.Hash, std.Show)
+pub struct Tuple { n: u8, e: [i64; 4] }
+
+pub fn Tuple.of(a: i64) -> Tuple { Tuple { n: 1, e: [a, 0, 0, 0] } }
+pub fn Tuple.of2(a: i64, b: i64) -> Tuple { Tuple { n: 2, e: [a, b, 0, 0] } }
+pub fn Tuple.a(t: Tuple) -> i64 { t.e[0] }
+pub fn Tuple.b(t: Tuple) -> i64 { t.e[1] }
+pub fn Tuple.c(t: Tuple) -> i64 { t.e[2] }
+pub fn Tuple.d(t: Tuple) -> i64 { t.e[3] }
+pub fn Tuple.at(t: Tuple, i: u64) -> i64 { t.e[i] }
+pub fn Tuple.len(t: Tuple) -> u64 { t.n.to_u64() }
+
+/// The last element: the one a join added on the right.
+pub fn Tuple.last(t: Tuple) -> i64 { t.e[t.n.to_u64() - 1] }
+
+pub fn Tuple.push(t: Tuple, x: i64) -> Tuple requires t.n < 4 {
+    let r = t
+    r.e[t.n.to_u64()] = x
+    r.n = t.n + 1
+    r
+}
+
+pub fn Tuple.concat(a: Tuple, b: Tuple) -> Tuple requires a.n + b.n <= 4 {
+    let r = a
+    for i in 0..b.n.to_u64() {
+        r.e[a.n.to_u64() + i] = b.e[i]
+    }
+    r.n = a.n + b.n
+    r
+}
+
+@derive(Copy, std.Eq, std.Hash)
+struct Key { k: [i64; 4] }
+
+/// How a join pairs a left tuple with a right tuple. `Equal` joiners are indexed (hash lookup);
+/// the others are checked on every candidate pair that the equal joiners let through.
+@derive(Copy)
+pub enum Joiner<S> {
+    Equal { l: fn(Sol<S>, Tuple) -> i64, r: fn(Sol<S>, Tuple) -> i64 },
+    Less { l: fn(Sol<S>, Tuple) -> i64, r: fn(Sol<S>, Tuple) -> i64 },
+    LessEq { l: fn(Sol<S>, Tuple) -> i64, r: fn(Sol<S>, Tuple) -> i64 },
+    Greater { l: fn(Sol<S>, Tuple) -> i64, r: fn(Sol<S>, Tuple) -> i64 },
+    GreaterEq { l: fn(Sol<S>, Tuple) -> i64, r: fn(Sol<S>, Tuple) -> i64 },
+    /// Half-open ranges `[ls, le)` and `[rs, re)` overlap.
+    Overlapping {
+        ls: fn(Sol<S>, Tuple) -> i64,
+        le: fn(Sol<S>, Tuple) -> i64,
+        rs: fn(Sol<S>, Tuple) -> i64,
+        re: fn(Sol<S>, Tuple) -> i64,
+    },
+    Filtering { f: fn(Sol<S>, Tuple, Tuple) -> bool },
+    /// The left tuple's first element is below the right tuple's first element
+    /// (unique pairs of one class).
+    UniqueIndex,
+}
+
+pub fn Joiner.equal<S>(l: fn(Sol<S>, Tuple) -> i64, r: fn(Sol<S>, Tuple) -> i64) -> Joiner<S> { .Equal { l, r } }
+pub fn Joiner.less_than<S>(l: fn(Sol<S>, Tuple) -> i64, r: fn(Sol<S>, Tuple) -> i64) -> Joiner<S> { .Less { l, r } }
+pub fn Joiner.less_or_equal<S>(l: fn(Sol<S>, Tuple) -> i64, r: fn(Sol<S>, Tuple) -> i64) -> Joiner<S> { .LessEq { l, r } }
+pub fn Joiner.greater_than<S>(l: fn(Sol<S>, Tuple) -> i64, r: fn(Sol<S>, Tuple) -> i64) -> Joiner<S> { .Greater { l, r } }
+pub fn Joiner.greater_or_equal<S>(l: fn(Sol<S>, Tuple) -> i64, r: fn(Sol<S>, Tuple) -> i64) -> Joiner<S> { .GreaterEq { l, r } }
+pub fn Joiner.overlapping<S>(ls: fn(Sol<S>, Tuple) -> i64, le: fn(Sol<S>, Tuple) -> i64, rs: fn(Sol<S>, Tuple) -> i64, re: fn(Sol<S>, Tuple) -> i64) -> Joiner<S> {
+    .Overlapping { ls, le, rs, re }
+}
+pub fn Joiner.filtering<S>(f: fn(Sol<S>, Tuple, Tuple) -> bool) -> Joiner<S> { .Filtering { f } }
+
+/// `group_by` collectors. Each produces one `i64` element of the group's output tuple.
+@derive(Copy)
+pub enum Collector<S> {
+    Count,
+    CountDistinct { f: fn(Sol<S>, Tuple) -> i64 },
+    Sum { f: fn(Sol<S>, Tuple) -> i64 },
+    Min { f: fn(Sol<S>, Tuple) -> i64 },
+    Max { f: fn(Sol<S>, Tuple) -> i64 },
+    /// Integer average (rounded toward zero).
+    Average { f: fn(Sol<S>, Tuple) -> i64 },
+    /// Runs of consecutive distinct `seq` values; the result is the sum of `cost(run_length)`
+    /// over all runs (Timefold's `consecutive` collector, folded to a number).
+    ConsecutiveRuns { seq: fn(Sol<S>, Tuple) -> i64, cost: fn(i64) -> i64 },
+    /// Length of the longest run of consecutive distinct `seq` values.
+    LongestRun { seq: fn(Sol<S>, Tuple) -> i64 },
+    /// Sum of squared deviations of the per-item loads from their mean, times `n` (items), so
+    /// that it stays an integer: n * sum((load_i - mean)^2) = n * sum(load_i^2) - (sum load_i)^2.
+    /// Zero means perfectly balanced (Timefold's `loadBalance`, without the square root).
+    LoadBalance { item: fn(Sol<S>, Tuple) -> i64, load: fn(Sol<S>, Tuple) -> i64 },
+}
+
+pub fn Collector.count<S>() -> Collector<S> { .Count }
+pub fn Collector.sum<S>(f: fn(Sol<S>, Tuple) -> i64) -> Collector<S> { .Sum { f } }
+
+/// A handle on a stream under construction: a network node and its tuple arity.
+@derive(Copy, std.Eq, std.Show)
+pub struct Stream { node: u32, arity: u64 }
+
+@derive(Copy)
+enum Kind<S> {
+    Source { class: u32, incl: bool },
+    Filter { f: fn(Sol<S>, Tuple) -> bool },
+    Join { j0: u32, jn: u32 },
+    Exists { j0: u32, jn: u32, positive: bool },
+    Group { k0: u32, kn: u32, c0: u32, cn: u32 },
+    MapTo { m0: u32, mn: u32 },
+    Concat,
+    Distinct,
+    Sink { cid: u32, f: Option<fn(Sol<S>, Tuple) -> i64>, sign: i64 },
+}
+
+@derive(Copy)
+struct Edge { node: u32, side: u8 }
+
+struct Entry {
+    rec: u32,
+    bucket: u32,
+    children: Vec<u64>,
+    dead: u64,
+    count: i64,
+    out: u32,
+    group: u32,
+    vals: [i64; 4],
+    impact: Score,
+    live: bool,
+}
+
+struct Acc { n: i64, sum: i64, sq: i64, ms: Map<i64, i64> }
+
+struct Group { key: Tuple, count: i64, accs: Vec<Acc>, out: u32, live: bool }
+
+struct NodeState {
+    src: Vec<u32>,
+    ents: Vec<Entry>,
+    efree: Vec<u32>,
+    lkeys: Map<Key, u32>,
+    lb: Vec<Vec<u32>>,
+    rkeys: Map<Key, u32>,
+    rb: Vec<Vec<u32>>,
+    gkeys: Map<Tuple, u32>,
+    gs: Vec<Group>,
+    gfree: Vec<u32>,
+}
+
+fn NodeState.empty() -> NodeState {
+    NodeState {
+        src: [], ents: [], efree: [], lkeys: Map.new(), lb: [], rkeys: Map.new(), rb: [],
+        gkeys: Map.new(), gs: [], gfree: [],
+    }
+}
+
+struct Node<S> {
+    kind: Kind<S>,
+    arity: u64,
+    /// Class id per tuple element, or -1 for computed values (for indictments).
+    cls: [i64; 4],
+    left: u32,
+    right: u32,
+    children: Vec<Edge>,
+    st: NodeState,
+}
+
+struct Rec { t: Tuple, node: u32, gen: u32, live: bool, local: Vec<u32>, pl: u32, pr: u32 }
+
+/// Per-constraint totals (Timefold's ConstraintMatchTotal).
+pub struct ConstraintInfo {
+    name: str,
+    weight: Score,
+    total: Score,
+    count: i64,
+    match_sum: i64,
+    sink: u32,
+}
+
+/// A Constraint Streams network (Timefold's Bavet engine): build it with `for_each`, `join`,
+/// `filter`, `group_by`, ... and `penalize`/`reward`, then hand it to the solver as the score
+/// calculator. It updates the score incrementally for every entity change.
+pub struct Network<S> {
+    kind: ScoreKind,
+    nodes: Vec<Node<S>>,
+    recs: Vec<Rec>,
+    rfree: Vec<u32>,
+    joiners: Vec<Joiner<S>>,
+    keyfns: Vec<fn(Sol<S>, Tuple) -> i64>,
+    cols: Vec<Collector<S>>,
+    cons: Vec<ConstraintInfo>,
+    score: Score,
+    sources: Vec<u32>,
+}
+
+pub fn Network.new<S>(kind: ScoreKind) -> Network<S> {
+    Network<S> {
+        kind, nodes: [], recs: [], rfree: [], joiners: [], keyfns: [], cols: [], cons: [],
+        score: Score.zero(kind), sources: [],
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Building
+
+fn Network.add_node<S>(mut n: Network<S>, kind: Kind<S>, arity: u64, cls: [i64; 4], left: u32, right: u32) -> u32 {
+    let id = n.nodes.len().to_u32()
+    n.nodes.push(Node<S> { kind, arity, cls, left, right, children: [], st: NodeState.empty() })
+    if left != NIL { n.nodes[left.to_u64()].children.push(Edge { node: id, side: 0 }) }
+    if right != NIL { n.nodes[right.to_u64()].children.push(Edge { node: id, side: 1 }) }
+    id
+}
+
+fn Network.source<S>(mut n: Network<S>, class: u32, incl: bool) -> Stream {
+    for sid in n.sources {
+        let k = n.nodes[sid.to_u64()].kind
+        if k is .Source { class: c, incl: i } {
+            if c == class && i == incl { return Stream { node: sid, arity: 1 } }
+        }
+    }
+    let id = n.add_node(.Source { class, incl }, 1, [class.to_i64(), -1, -1, -1], NIL, NIL)
+    n.sources.push(id)
+    Stream { node: id, arity: 1 }
+}
+
+/// Every entity (or fact) of `class`. Entities with an unassigned planning variable are left out.
+pub fn Network.for_each<S>(mut n: Network<S>, class: u32) -> Stream { n.source(class, false) }
+
+/// Every entity of `class`, assigned or not.
+pub fn Network.for_each_including_unassigned<S>(mut n: Network<S>, class: u32) -> Stream { n.source(class, true) }
+
+pub fn Network.filter<S>(mut n: Network<S>, st: Stream, f: fn(Sol<S>, Tuple) -> bool) -> Stream {
+    let cls = n.nodes[st.node.to_u64()].cls
+    let id = n.add_node(.Filter { f }, st.arity, cls, st.node, NIL)
+    Stream { node: id, arity: st.arity }
+}
+
+fn concat_cls(a: [i64; 4], an: u64, b: [i64; 4], bn: u64) -> [i64; 4] {
+    let r = a
+    for i in 0..bn {
+        if an + i < 4 { r[an + i] = b[i] }
+    }
+    r
+}
+
+fn Network.add_joiners<S>(mut n: Network<S>, js: Vec<Joiner<S>>) -> u32 {
+    let j0 = n.joiners.len().to_u32()
+    // Equal joiners first: they form the index key.
+    for j in js {
+        if j is .Equal { .. } { n.joiners.push(j) }
+    }
+    for j in js {
+        if !(j is .Equal { .. }) { n.joiners.push(j) }
+    }
+    j0
+}
+
+/// Pairs every tuple of `left` with every tuple of `right` that the joiners accept.
+pub fn Network.join<S>(mut n: Network<S>, left: Stream, right: Stream, js: Vec<Joiner<S>>) -> Stream
+    requires left.arity + right.arity <= 4
+{
+    let j0 = n.add_joiners(js)
+    let cls = concat_cls(n.nodes[left.node.to_u64()].cls, left.arity, n.nodes[right.node.to_u64()].cls, right.arity)
+    let id = n.add_node(.Join { j0, jn: js.len().to_u32() }, left.arity + right.arity, cls, left.node, right.node)
+    Stream { node: id, arity: left.arity + right.arity }
+}
+
+/// `join(left, for_each(class), joiners)`.
+pub fn Network.join_class<S>(mut n: Network<S>, left: Stream, class: u32, js: Vec<Joiner<S>>) -> Stream {
+    let r = n.for_each(class)
+    n.join(left, r, js)
+}
+
+/// Every pair (a, b) of `class` with a < b by index, accepted by the joiners.
+pub fn Network.for_each_unique_pair<S>(mut n: Network<S>, class: u32, js: Vec<Joiner<S>>) -> Stream {
+    let src = n.for_each(class)
+    let all = js.clone()
+    all.push(.UniqueIndex)
+    n.join(src, src, all)
+}
+
+fn Network.exists<S>(mut n: Network<S>, left: Stream, right: Stream, js: Vec<Joiner<S>>, positive: bool) -> Stream {
+    let j0 = n.add_joiners(js)
+    let cls = n.nodes[left.node.to_u64()].cls
+    let id = n.add_node(.Exists { j0, jn: js.len().to_u32(), positive }, left.arity, cls, left.node, right.node)
+    Stream { node: id, arity: left.arity }
+}
+
+/// Keeps the tuples of `left` that have at least one partner in `right`.
+pub fn Network.if_exists<S>(mut n: Network<S>, left: Stream, right: Stream, js: Vec<Joiner<S>>) -> Stream {
+    n.exists(left, right, js, true)
+}
+
+/// Keeps the tuples of `left` that have no partner in `right`.
+pub fn Network.if_not_exists<S>(mut n: Network<S>, left: Stream, right: Stream, js: Vec<Joiner<S>>) -> Stream {
+    n.exists(left, right, js, false)
+}
+
+pub fn Network.if_exists_class<S>(mut n: Network<S>, left: Stream, class: u32, js: Vec<Joiner<S>>) -> Stream {
+    let r = n.for_each(class)
+    n.exists(left, r, js, true)
+}
+
+pub fn Network.if_not_exists_class<S>(mut n: Network<S>, left: Stream, class: u32, js: Vec<Joiner<S>>) -> Stream {
+    let r = n.for_each(class)
+    n.exists(left, r, js, false)
+}
+
+/// Groups tuples by the keys; the output tuple is the keys followed by the collector results.
+pub fn Network.group_by<S>(mut n: Network<S>, st: Stream, keys: Vec<fn(Sol<S>, Tuple) -> i64>, cols: Vec<Collector<S>>) -> Stream
+    requires keys.len() + cols.len() <= 4 && keys.len() + cols.len() >= 1
+{
+    let k0 = n.keyfns.len().to_u32()
+    for k in keys { n.keyfns.push(k) }
+    let c0 = n.cols.len().to_u32()
+    for c in cols { n.cols.push(c) }
+    let arity = keys.len() + cols.len()
+    let id = n.add_node(.Group { k0, kn: keys.len().to_u32(), c0, cn: cols.len().to_u32() }, arity, [-1, -1, -1, -1], st.node, NIL)
+    Stream { node: id, arity }
+}
+
+/// Replaces each tuple by the values of `fs` (Timefold's `map`).
+pub fn Network.map<S>(mut n: Network<S>, st: Stream, fs: Vec<fn(Sol<S>, Tuple) -> i64>) -> Stream
+    requires fs.len() >= 1 && fs.len() <= 4
+{
+    let m0 = n.keyfns.len().to_u32()
+    for f in fs { n.keyfns.push(f) }
+    let id = n.add_node(.MapTo { m0, mn: fs.len().to_u32() }, fs.len(), [-1, -1, -1, -1], st.node, NIL)
+    Stream { node: id, arity: fs.len() }
+}
+
+/// All tuples of `a` and of `b` (same arity).
+pub fn Network.concat<S>(mut n: Network<S>, a: Stream, b: Stream) -> Stream requires a.arity == b.arity {
+    let cls = n.nodes[a.node.to_u64()].cls
+    let id = n.add_node(.Concat, a.arity, cls, a.node, b.node)
+    Stream { node: id, arity: a.arity }
+}
+
+/// Each distinct tuple once.
+pub fn Network.distinct<S>(mut n: Network<S>, st: Stream) -> Stream {
+    let cls = n.nodes[st.node.to_u64()].cls
+    let id = n.add_node(.Distinct, st.arity, cls, st.node, NIL)
+    Stream { node: id, arity: st.arity }
+}
+
+fn Network.sink<S>(mut n: Network<S>, st: Stream, name: str, weight: Score, f: Option<fn(Sol<S>, Tuple) -> i64>, sign: i64) -> u32 {
+    let cid = n.cons.len().to_u32()
+    let cls = n.nodes[st.node.to_u64()].cls
+    let id = n.add_node(.Sink { cid, f, sign }, st.arity, cls, st.node, NIL)
+    n.cons.push(ConstraintInfo { name: name.clone(), weight, total: Score.zero(n.kind), count: 0, match_sum: 0, sink: id })
+    cid
+}
+
+/// Each tuple costs `weight` (Timefold's `penalize(...).asConstraint(name)`).
+pub fn Network.penalize<S>(mut n: Network<S>, st: Stream, name: str, weight: Score) -> u32 {
+    n.sink(st, name, weight, .None, -1)
+}
+
+/// Each tuple costs `weight * f(tuple)`.
+pub fn Network.penalize_by<S>(mut n: Network<S>, st: Stream, name: str, weight: Score, f: fn(Sol<S>, Tuple) -> i64) -> u32 {
+    n.sink(st, name, weight, .Some(f), -1)
+}
+
+pub fn Network.reward<S>(mut n: Network<S>, st: Stream, name: str, weight: Score) -> u32 {
+    n.sink(st, name, weight, .None, 1)
+}
+
+pub fn Network.reward_by<S>(mut n: Network<S>, st: Stream, name: str, weight: Score, f: fn(Sol<S>, Tuple) -> i64) -> u32 {
+    n.sink(st, name, weight, .Some(f), 1)
+}
+
+/// Positive matches reward, negative ones penalize (Timefold's `impact`).
+pub fn Network.impact_by<S>(mut n: Network<S>, st: Stream, name: str, weight: Score, f: fn(Sol<S>, Tuple) -> i64) -> u32 {
+    n.sink(st, name, weight, .Some(f), 1)
+}
+
+/// Changes a constraint's weight (Timefold's ConstraintWeightOverrides). Takes effect at the
+/// next `reset` (the solver resets at the start of a solve).
+pub fn Network.set_weight<S>(mut n: Network<S>, name: str, weight: Score) -> bool {
+    for i in 0..n.cons.len() {
+        if n.cons[i].name == name {
+            n.cons[i].weight = weight
+            return true
+        }
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------------------------
+// Propagation
+
+fn Network.alloc_rec<S>(mut n: Network<S>, node: u32, t: Tuple) -> u32 {
+    let k = n.nodes[node.to_u64()].children.len()
+    if !n.rfree.is_empty() {
+        let id = n.rfree.pop() ?? 0
+        let r = id.to_u64()
+        n.recs[r].t = t
+        n.recs[r].node = node
+        n.recs[r].live = true
+        n.recs[r].pl = NIL
+        n.recs[r].pr = NIL
+        n.recs[r].local.clear()
+        for _ in 0..k { n.recs[r].local.push(NIL) }
+        return id
+    }
+    n.recs.push(Rec { t, node, gen: 0, live: true, local: Vec.filled<u32>(k, NIL), pl: NIL, pr: NIL })
+    (n.recs.len() - 1).to_u32()
+}
+
+fn Network.emit<S>(mut n: Network<S>, s: Sol<S>, node: u32, t: Tuple) -> u32 {
+    let rid = n.alloc_rec(node, t)
+    let k = n.nodes[node.to_u64()].children.len()
+    for i in 0..k {
+        let e = n.nodes[node.to_u64()].children[i]
+        let eid = n.on_insert(s, e.node, e.side, rid)
+        n.recs[rid.to_u64()].local[i] = eid
+    }
+    rid
+}
+
+fn Network.kill<S>(mut n: Network<S>, s: Sol<S>, rid: u32) {
+    let r = rid.to_u64()
+    if !n.recs[r].live { return }
+    n.recs[r].live = false
+    let node = n.recs[r].node
+    let k = n.nodes[node.to_u64()].children.len()
+    for i in 0..k {
+        let e = n.nodes[node.to_u64()].children[i]
+        let eid = n.recs[r].local[i]
+        n.on_retract(s, e.node, e.side, rid, eid)
+    }
+    n.recs[r].gen += 1
+    n.rfree.push(rid)
+}
+
+fn Network.alloc_entry<S>(mut n: Network<S>, node: u32, rec: u32) -> u32 {
+    let st = node.to_u64()
+    if !n.nodes[st].st.efree.is_empty() {
+        let id = n.nodes[st].st.efree.pop() ?? 0
+        let x = id.to_u64()
+        n.nodes[st].st.ents[x].rec = rec
+        n.nodes[st].st.ents[x].bucket = NIL
+        n.nodes[st].st.ents[x].children.clear()
+        n.nodes[st].st.ents[x].dead = 0
+        n.nodes[st].st.ents[x].count = 0
+        n.nodes[st].st.ents[x].out = NIL
+        n.nodes[st].st.ents[x].group = NIL
+        n.nodes[st].st.ents[x].vals = [0, 0, 0, 0]
+        n.nodes[st].st.ents[x].impact = Score.zero(n.kind)
+        n.nodes[st].st.ents[x].live = true
+        return id
+    }
+    n.nodes[st].st.ents.push(Entry {
+        rec, bucket: NIL, children: [], dead: 0, count: 0, out: NIL, group: NIL,
+        vals: [0, 0, 0, 0], impact: Score.zero(n.kind), live: true,
+    })
+    (n.nodes[st].st.ents.len() - 1).to_u32()
+}
+
+fn Network.free_entry<S>(mut n: Network<S>, node: u32, eid: u32) {
+    let st = node.to_u64()
+    n.nodes[st].st.ents[eid.to_u64()].live = false
+    n.nodes[st].st.ents[eid.to_u64()].children.clear()
+    n.nodes[st].st.efree.push(eid)
+}
+
+fn Network.key_of<S>(n: Network<S>, s: Sol<S>, j0: u32, jn: u32, t: Tuple, side: u8) -> Key {
+    let k = Key { k: [0, 0, 0, 0] }
+    let slot: u64 = 0
+    for i in 0..jn.to_u64() {
+        let j = n.joiners[j0.to_u64() + i]
+        if j is .Equal { l, r } {
+            if slot < 4 {
+                k.k[slot] = if side == 0 { l(s, t) } else { r(s, t) }
+                slot += 1
+            }
+        }
+    }
+    k
+}
+
+fn Network.pair_ok<S>(n: Network<S>, s: Sol<S>, j0: u32, jn: u32, a: Tuple, b: Tuple) -> bool {
+    let eq_count: u64 = 0
+    for i in 0..jn.to_u64() {
+        let j = n.joiners[j0.to_u64() + i]
+        let ok = match j {
+            .Equal { l, r } => {
+                // Beyond four equal joiners the key can't hold them: check the rest here.
+                eq_count += 1
+                if eq_count > 4 { l(s, a) == r(s, b) } else { true }
+            },
+            .Less { l, r } => l(s, a) < r(s, b),
+            .LessEq { l, r } => l(s, a) <= r(s, b),
+            .Greater { l, r } => l(s, a) > r(s, b),
+            .GreaterEq { l, r } => l(s, a) >= r(s, b),
+            .Overlapping { ls, le, rs, re } => ls(s, a) < re(s, b) && rs(s, b) < le(s, a),
+            .Filtering { f } => f(s, a, b),
+            .UniqueIndex => a.e[0] < b.e[0],
+        }
+        if !ok { return false }
+    }
+    true
+}
+
+fn bucket_for(mut keys: Map<Key, u32>, mut bs: Vec<Vec<u32>>, k: Key) -> u32 {
+    if keys.lookup(k) is .Some(b) { return b }
+    let b = bs.len().to_u32()
+    bs.push([])
+    keys.insert(k, b)
+    b
+}
+
+fn remove_id(mut v: Vec<u32>, id: u32) {
+    for i in 0..v.len() {
+        if v[i] == id {
+            let _ = v.swap_remove(i) ?? 0
+            return
+        }
+    }
+}
+
+fn pack(id: u32, gen: u32) -> u64 { id.to_u64() * 4294967296 + gen.to_u64() }
+
+fn Network.child_live<S>(n: Network<S>, c: u64) -> bool {
+    let id = c / 4294967296
+    let gen = (c % 4294967296).to_u32()
+    n.recs[id].live && n.recs[id].gen == gen
+}
+
+fn Network.link_child<S>(mut n: Network<S>, node: u32, le: u32, re: u32, child: u32) {
+    let c = pack(child, n.recs[child.to_u64()].gen)
+    n.recs[child.to_u64()].pl = le
+    n.recs[child.to_u64()].pr = re
+    n.nodes[node.to_u64()].st.ents[le.to_u64()].children.push(c)
+    n.nodes[node.to_u64()].st.ents[re.to_u64()].children.push(c)
+}
+
+/// Kills the live children of a join entry; tells the partner entries about the dead links.
+fn Network.kill_join_children<S>(mut n: Network<S>, s: Sol<S>, node: u32, eid: u32) {
+    let kids = n.nodes[node.to_u64()].st.ents[eid.to_u64()].children.clone()
+    for c in kids {
+        if !n.child_live(c) { continue }
+        let cid = (c / 4294967296).to_u32()
+        let pl = n.recs[cid.to_u64()].pl
+        let pr = n.recs[cid.to_u64()].pr
+        let other = if pl == eid { pr } else { pl }
+        n.kill(s, cid)
+        if other != eid && other != NIL {
+            let o = other.to_u64()
+            n.nodes[node.to_u64()].st.ents[o].dead += 1
+            let len = n.nodes[node.to_u64()].st.ents[o].children.len()
+            if len > 16 && n.nodes[node.to_u64()].st.ents[o].dead * 2 > len {
+                let keep: Vec<u64> = []
+                for x in n.nodes[node.to_u64()].st.ents[o].children {
+                    if n.child_live(x) { keep.push(x) }
+                }
+                n.nodes[node.to_u64()].st.ents[o].children = keep
+                n.nodes[node.to_u64()].st.ents[o].dead = 0
+            }
+        }
+    }
+}
+
+fn Network.on_insert<S>(mut n: Network<S>, s: Sol<S>, node: u32, side: u8, rid: u32) -> u32 {
+    let t = n.recs[rid.to_u64()].t
+    let x = node.to_u64()
+    match n.nodes[x].kind {
+        .Source { .. } => NIL,
+        .Filter { f } => if f(s, t) { n.emit(s, node, t) } else { NIL },
+        .MapTo { m0, mn } => {
+            let out = Tuple { n: mn.to_u8(), e: [0, 0, 0, 0] }
+            for i in 0..mn.to_u64() {
+                let f = n.keyfns[m0.to_u64() + i]
+                out.e[i] = f(s, t)
+            }
+            n.emit(s, node, out)
+        },
+        .Concat => n.emit(s, node, t),
+        .Distinct => {
+            let g = if n.nodes[x].st.gkeys.lookup(t) is .Some(gi) { gi } else { NIL }
+            if g == NIL {
+                let gi = n.nodes[x].st.gs.len().to_u32()
+                n.nodes[x].st.gs.push(Group { key: t, count: 1, accs: [], out: NIL, live: true })
+                n.nodes[x].st.gkeys.insert(t, gi)
+                let out = n.emit(s, node, t)
+                n.nodes[x].st.gs[gi.to_u64()].out = out
+            } else {
+                n.nodes[x].st.gs[g.to_u64()].count += 1
+                if n.nodes[x].st.gs[g.to_u64()].count == 1 {
+                    let out = n.emit(s, node, t)
+                    n.nodes[x].st.gs[g.to_u64()].out = out
+                }
+            }
+            NIL
+        },
+        .Join { j0, jn } => {
+            let eid = n.alloc_entry(node, rid)
+            let k = n.key_of(s, j0, jn, t, side)
+            if side == 0 {
+                let b = bucket_for(mut n.nodes[x].st.lkeys, mut n.nodes[x].st.lb, k)
+                n.nodes[x].st.lb[b.to_u64()].push(eid)
+                n.nodes[x].st.ents[eid.to_u64()].bucket = b
+                let rb = if n.nodes[x].st.rkeys.lookup(k) is .Some(v) { v } else { NIL }
+                if rb != NIL {
+                    let others = n.nodes[x].st.rb[rb.to_u64()].clone()
+                    for o in others {
+                        let ort = n.nodes[x].st.ents[o.to_u64()].rec
+                        let rt = n.recs[ort.to_u64()].t
+                        if n.pair_ok(s, j0, jn, t, rt) {
+                            let child = n.emit(s, node, t.concat(rt))
+                            n.link_child(node, eid, o, child)
+                        }
+                    }
+                }
+            } else {
+                let b = bucket_for(mut n.nodes[x].st.rkeys, mut n.nodes[x].st.rb, k)
+                n.nodes[x].st.rb[b.to_u64()].push(eid)
+                n.nodes[x].st.ents[eid.to_u64()].bucket = b
+                let lb = if n.nodes[x].st.lkeys.lookup(k) is .Some(v) { v } else { NIL }
+                if lb != NIL {
+                    let others = n.nodes[x].st.lb[lb.to_u64()].clone()
+                    for o in others {
+                        let olt = n.nodes[x].st.ents[o.to_u64()].rec
+                        let lt = n.recs[olt.to_u64()].t
+                        if n.pair_ok(s, j0, jn, lt, t) {
+                            let child = n.emit(s, node, lt.concat(t))
+                            n.link_child(node, o, eid, child)
+                        }
+                    }
+                }
+            }
+            eid
+        },
+        .Exists { j0, jn, positive } => {
+            let eid = n.alloc_entry(node, rid)
+            let k = n.key_of(s, j0, jn, t, side)
+            if side == 0 {
+                let b = bucket_for(mut n.nodes[x].st.lkeys, mut n.nodes[x].st.lb, k)
+                n.nodes[x].st.lb[b.to_u64()].push(eid)
+                n.nodes[x].st.ents[eid.to_u64()].bucket = b
+                let cnt: i64 = 0
+                let rb = if n.nodes[x].st.rkeys.lookup(k) is .Some(v) { v } else { NIL }
+                if rb != NIL {
+                    for o in n.nodes[x].st.rb[rb.to_u64()] {
+                        let ort = n.nodes[x].st.ents[o.to_u64()].rec
+                        if n.pair_ok(s, j0, jn, t, n.recs[ort.to_u64()].t) { cnt += 1 }
+                    }
+                }
+                n.nodes[x].st.ents[eid.to_u64()].count = cnt
+                if (cnt > 0) == positive {
+                    let out = n.emit(s, node, t)
+                    n.nodes[x].st.ents[eid.to_u64()].out = out
+                }
+            } else {
+                let b = bucket_for(mut n.nodes[x].st.rkeys, mut n.nodes[x].st.rb, k)
+                n.nodes[x].st.rb[b.to_u64()].push(eid)
+                n.nodes[x].st.ents[eid.to_u64()].bucket = b
+                let lb = if n.nodes[x].st.lkeys.lookup(k) is .Some(v) { v } else { NIL }
+                if lb != NIL {
+                    let others = n.nodes[x].st.lb[lb.to_u64()].clone()
+                    for o in others {
+                        let olt = n.nodes[x].st.ents[o.to_u64()].rec
+                        let lt = n.recs[olt.to_u64()].t
+                        if n.pair_ok(s, j0, jn, lt, t) {
+                            n.nodes[x].st.ents[o.to_u64()].count += 1
+                            if n.nodes[x].st.ents[o.to_u64()].count == 1 {
+                                if positive {
+                                    let out = n.emit(s, node, lt)
+                                    n.nodes[x].st.ents[o.to_u64()].out = out
+                                } else {
+                                    let out = n.nodes[x].st.ents[o.to_u64()].out
+                                    n.nodes[x].st.ents[o.to_u64()].out = NIL
+                                    if out != NIL { n.kill(s, out) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            eid
+        },
+        .Group { k0, kn, c0, cn } => {
+            let key = Tuple { n: kn.to_u8(), e: [0, 0, 0, 0] }
+            for i in 0..kn.to_u64() {
+                let f = n.keyfns[k0.to_u64() + i]
+                key.e[i] = f(s, t)
+            }
+            let g = n.group_for(node, key, cn)
+            let eid = n.alloc_entry(node, rid)
+            n.nodes[x].st.ents[eid.to_u64()].group = g
+            for i in 0..cn.to_u64() {
+                let c = n.cols[c0.to_u64() + i]
+                let v = collector_input(c, s, t)
+                n.nodes[x].st.ents[eid.to_u64()].vals[i] = v
+                acc_add(mut n.nodes[x].st.gs[g.to_u64()].accs[i], c, v, 1)
+            }
+            n.nodes[x].st.gs[g.to_u64()].count += 1
+            n.refresh_group(s, node, g)
+            eid
+        },
+        .Sink { cid, f, sign } => {
+            let eid = n.alloc_entry(node, rid)
+            let m: i64 = if f is .Some(g) { g(s, t) } else { 1 }
+            let impact = n.cons[cid.to_u64()].weight.mul(m * sign)
+            n.nodes[x].st.ents[eid.to_u64()].impact = impact
+            n.nodes[x].st.ents[eid.to_u64()].vals[0] = m
+            let c = cid.to_u64()
+            n.cons[c].total = n.cons[c].total.add(impact)
+            n.cons[c].count += 1
+            n.cons[c].match_sum += m
+            n.score = n.score.add(impact)
+            eid
+        },
+    }
+}
+
+fn Network.on_retract<S>(mut n: Network<S>, s: Sol<S>, node: u32, side: u8, rid: u32, eid: u32) {
+    let x = node.to_u64()
+    match n.nodes[x].kind {
+        .Source { .. } => {},
+        .Filter { .. } => { if eid != NIL { n.kill(s, eid) } },
+        .MapTo { .. } => { if eid != NIL { n.kill(s, eid) } },
+        .Concat => { if eid != NIL { n.kill(s, eid) } },
+        .Distinct => {
+            let t = n.recs[rid.to_u64()].t
+            let g = if n.nodes[x].st.gkeys.lookup(t) is .Some(gi) { gi } else { NIL }
+            if g != NIL {
+                n.nodes[x].st.gs[g.to_u64()].count -= 1
+                if n.nodes[x].st.gs[g.to_u64()].count == 0 {
+                    let out = n.nodes[x].st.gs[g.to_u64()].out
+                    n.nodes[x].st.gs[g.to_u64()].out = NIL
+                    if out != NIL { n.kill(s, out) }
+                }
+            }
+        },
+        .Join { .. } => {
+            let b = n.nodes[x].st.ents[eid.to_u64()].bucket
+            if side == 0 {
+                remove_id(mut n.nodes[x].st.lb[b.to_u64()], eid)
+            } else {
+                remove_id(mut n.nodes[x].st.rb[b.to_u64()], eid)
+            }
+            n.kill_join_children(s, node, eid)
+            n.free_entry(node, eid)
+        },
+        .Exists { j0, jn, positive } => {
+            let b = n.nodes[x].st.ents[eid.to_u64()].bucket
+            if side == 0 {
+                remove_id(mut n.nodes[x].st.lb[b.to_u64()], eid)
+                let out = n.nodes[x].st.ents[eid.to_u64()].out
+                if out != NIL { n.kill(s, out) }
+            } else {
+                remove_id(mut n.nodes[x].st.rb[b.to_u64()], eid)
+                let t = n.recs[rid.to_u64()].t
+                let others = n.nodes[x].st.lb[b.to_u64()].clone()
+                // Left entries in the same bucket have the same key (buckets are per side but
+                // keyed identically), so look the left bucket up by key.
+                let k = n.key_of(s, j0, jn, t, 1)
+                let lb = if n.nodes[x].st.lkeys.lookup(k) is .Some(v) { v } else { NIL }
+                if lb != NIL {
+                    let lefts = n.nodes[x].st.lb[lb.to_u64()].clone()
+                    for o in lefts {
+                        let olt = n.nodes[x].st.ents[o.to_u64()].rec
+                        let lt = n.recs[olt.to_u64()].t
+                        if n.pair_ok(s, j0, jn, lt, t) {
+                            n.nodes[x].st.ents[o.to_u64()].count -= 1
+                            if n.nodes[x].st.ents[o.to_u64()].count == 0 {
+                                if positive {
+                                    let out = n.nodes[x].st.ents[o.to_u64()].out
+                                    n.nodes[x].st.ents[o.to_u64()].out = NIL
+                                    if out != NIL { n.kill(s, out) }
+                                } else {
+                                    let out = n.emit(s, node, lt)
+                                    n.nodes[x].st.ents[o.to_u64()].out = out
+                                }
+                            }
+                        }
+                    }
+                }
+                let _ = others
+            }
+            n.free_entry(node, eid)
+        },
+        .Group { c0, cn, .. } => {
+            let g = n.nodes[x].st.ents[eid.to_u64()].group
+            for i in 0..cn.to_u64() {
+                let c = n.cols[c0.to_u64() + i]
+                let v = n.nodes[x].st.ents[eid.to_u64()].vals[i]
+                acc_add(mut n.nodes[x].st.gs[g.to_u64()].accs[i], c, v, -1)
+            }
+            n.nodes[x].st.gs[g.to_u64()].count -= 1
+            n.free_entry(node, eid)
+            n.refresh_group(s, node, g)
+        },
+        .Sink { cid, .. } => {
+            let impact = n.nodes[x].st.ents[eid.to_u64()].impact
+            let m = n.nodes[x].st.ents[eid.to_u64()].vals[0]
+            let c = cid.to_u64()
+            n.cons[c].total = n.cons[c].total.sub(impact)
+            n.cons[c].count -= 1
+            n.cons[c].match_sum -= m
+            n.score = n.score.sub(impact)
+            n.free_entry(node, eid)
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Groups and collectors
+
+fn Network.group_for<S>(mut n: Network<S>, node: u32, key: Tuple, cn: u32) -> u32 {
+    let x = node.to_u64()
+    if n.nodes[x].st.gkeys.lookup(key) is .Some(g) { return g }
+    let accs: Vec<Acc> = []
+    for _ in 0..cn.to_u64() { accs.push(Acc { n: 0, sum: 0, sq: 0, ms: Map.new() }) }
+    let g = if !n.nodes[x].st.gfree.is_empty() {
+        let gi = n.nodes[x].st.gfree.pop() ?? 0
+        n.nodes[x].st.gs[gi.to_u64()] = Group { key, count: 0, accs, out: NIL, live: true }
+        gi
+    } else {
+        n.nodes[x].st.gs.push(Group { key, count: 0, accs, out: NIL, live: true })
+        (n.nodes[x].st.gs.len() - 1).to_u32()
+    }
+    n.nodes[x].st.gkeys.insert(key, g)
+    g
+}
+
+fn collector_input<S>(c: Collector<S>, s: Sol<S>, t: Tuple) -> i64 {
+    match c {
+        .Count => 1,
+        .CountDistinct { f } => f(s, t),
+        .Sum { f } => f(s, t),
+        .Min { f } => f(s, t),
+        .Max { f } => f(s, t),
+        .Average { f } => f(s, t),
+        .ConsecutiveRuns { seq, cost } => seq(s, t),
+        .LongestRun { seq } => seq(s, t),
+        .LoadBalance { item, load } => {
+            // Packs item and load; split again in acc_add.
+            item(s, t) * 4294967296 + load(s, t)
+        },
+    }
+}
+
+fn ms_add(mut ms: Map<i64, i64>, v: i64, d: i64) {
+    let cur = if ms.lookup(v) is .Some(c) { c } else { 0 }
+    let next = cur + d
+    if next == 0 {
+        let _ = ms.remove(v)
+    } else {
+        ms.insert(v, next)
+    }
+}
+
+fn acc_add<S>(mut a: Acc, c: Collector<S>, v: i64, d: i64) {
+    a.n += d
+    match c {
+        .Count => {},
+        .Sum { .. } => { a.sum += v * d },
+        .Average { .. } => { a.sum += v * d },
+        .LoadBalance { .. } => {
+            // Per item: total load in ms; sum and sq kept over items.
+            let item = v / 4294967296
+            let load = v - item * 4294967296
+            let old = if a.ms.lookup(item) is .Some(x) { x } else { 0 }
+            let new = old + load * d
+            a.sum += new - old
+            a.sq += new * new - old * old
+            if new == 0 {
+                let _ = a.ms.remove(item)
+            } else {
+                a.ms.insert(item, new)
+            }
+        },
+        _ => ms_add(mut a.ms, v, d),
+    }
+}
+
+fn runs_of(ms: Map<i64, i64>) -> Vec<i64> {
+    let ks: Vec<i64> = ms.keys_view().to_vec()
+    ks.sort()
+    let runs: Vec<i64> = []
+    let len: i64 = 0
+    let prev: i64 = 0
+    for k in ks {
+        if len > 0 && k == prev + 1 {
+            len += 1
+        } else {
+            if len > 0 { runs.push(len) }
+            len = 1
+        }
+        prev = k
+    }
+    if len > 0 { runs.push(len) }
+    runs
+}
+
+fn acc_result<S>(a: Acc, c: Collector<S>) -> i64 {
+    match c {
+        .Count => a.n,
+        .CountDistinct { .. } => a.ms.len().to_i64(),
+        .Sum { .. } => a.sum,
+        .Average { .. } => if a.n == 0 { 0 } else { a.sum / a.n },
+        .Min { .. } => {
+            let best: Option<i64> = .None
+            for k in a.ms.keys_view() {
+                best = if best is .Some(b) { .Some(std.num.min(b, k)) } else { .Some(k) }
+            }
+            best ?? 0
+        },
+        .Max { .. } => {
+            let best: Option<i64> = .None
+            for k in a.ms.keys_view() {
+                best = if best is .Some(b) { .Some(std.num.max(b, k)) } else { .Some(k) }
+            }
+            best ?? 0
+        },
+        .ConsecutiveRuns { seq, cost } => {
+            let total: i64 = 0
+            for r in runs_of(a.ms) { total += cost(r) }
+            total
+        },
+        .LongestRun { .. } => {
+            let best: i64 = 0
+            for r in runs_of(a.ms) { best = std.num.max(best, r) }
+            best
+        },
+        .LoadBalance { .. } => {
+            let items = a.ms.len().to_i64()
+            items * a.sq - a.sum * a.sum
+        },
+    }
+}
+
+fn Network.refresh_group<S>(mut n: Network<S>, s: Sol<S>, node: u32, g: u32) {
+    let x = node.to_u64()
+    let gi = g.to_u64()
+    let old = n.nodes[x].st.gs[gi].out
+    if n.nodes[x].st.gs[gi].count == 0 {
+        n.nodes[x].st.gs[gi].out = NIL
+        n.nodes[x].st.gs[gi].live = false
+        let key = n.nodes[x].st.gs[gi].key
+        let _ = n.nodes[x].st.gkeys.remove(key)
+        n.nodes[x].st.gfree.push(g)
+        if old != NIL { n.kill(s, old) }
+        return
+    }
+    let .Group { c0, cn, .. } = n.nodes[x].kind else { return }
+    let out = n.nodes[x].st.gs[gi].key
+    for i in 0..cn.to_u64() {
+        let c = n.cols[c0.to_u64() + i]
+        out = out.push(acc_result(n.nodes[x].st.gs[gi].accs[i], c))
+    }
+    if old != NIL {
+        if n.recs[old.to_u64()].t == out { return }
+        n.nodes[x].st.gs[gi].out = NIL
+        n.kill(s, old)
+    }
+    let rec = n.emit(s, node, out)
+    n.nodes[x].st.gs[gi].out = rec
+}
+
+// ---------------------------------------------------------------------------------------------
+// Score calculator
+
+fn Network.clear<S>(mut n: Network<S>) {
+    for i in 0..n.nodes.len() {
+        n.nodes[i].st = NodeState.empty()
+    }
+    n.recs.clear()
+    n.rfree.clear()
+    n.score = Score.zero(n.kind)
+    for i in 0..n.cons.len() {
+        n.cons[i].total = Score.zero(n.kind)
+        n.cons[i].count = 0
+        n.cons[i].match_sum = 0
+    }
+}
+
+fn Network.insert_entity<S>(mut n: Network<S>, m: Model<S>, s: Sol<S>, sid: u32, class: u32, incl: bool, e: i64) {
+    let ok = incl || m.classes[class.to_u64()].kind == .Fact || s.entity_assigned(m, class, e)
+    if ok {
+        let rec = n.emit(s, sid, Tuple.of(e))
+        n.nodes[sid.to_u64()].st.src[e.to_u64()] = rec
+    }
+}
+
+impl<S> ScoreCalc<S> for Network<S> {
+    fn reset(mut n: Network<S>, m: Model<S>, s: Sol<S>) {
+        n.clear()
+        let srcs = n.sources.clone()
+        for sid in srcs {
+            let .Source { class, incl } = n.nodes[sid.to_u64()].kind else { continue }
+            let cnt = s.count(class)
+            n.nodes[sid.to_u64()].st.src = Vec.filled<u32>(cnt, NIL)
+            for e in 0..cnt {
+                n.insert_entity(m, s, sid, class, incl, e.to_i64())
+            }
+        }
+    }
+    fn before_entity(mut n: Network<S>, m: Model<S>, s: Sol<S>, class: u32, e: i64) {
+        for i in 0..n.sources.len() {
+            let sid = n.sources[i]
+            let .Source { class: c, .. } = n.nodes[sid.to_u64()].kind else { continue }
+            if c != class { continue }
+            let rec = n.nodes[sid.to_u64()].st.src[e.to_u64()]
+            if rec != NIL {
+                n.nodes[sid.to_u64()].st.src[e.to_u64()] = NIL
+                n.kill(s, rec)
+            }
+        }
+    }
+    fn after_entity(mut n: Network<S>, m: Model<S>, s: Sol<S>, class: u32, e: i64) {
+        for i in 0..n.sources.len() {
+            let sid = n.sources[i]
+            let .Source { class: c, incl } = n.nodes[sid.to_u64()].kind else { continue }
+            if c != class { continue }
+            n.insert_entity(m, s, sid, class, incl, e)
+        }
+    }
+    fn score(mut n: Network<S>, m: Model<S>, s: Sol<S>) -> Score { n.score }
+}

@@ -1,0 +1,131 @@
+/// School timetabling: assign each lesson a timeslot and a room (the constraints follow the
+/// Timefold school-timetabling quickstart; the data is generated).
+namespace bloodfold.examples.school
+
+pub struct School {
+    ts_day: Vec<i64>,
+    ts_start: Vec<i64>,
+    ts_end: Vec<i64>,
+    rooms: u64,
+    subject: Vec<i64>,
+    teacher: Vec<i64>,
+    group: Vec<i64>,
+}
+
+pub const LESSON: u32 = 0
+pub const TIMESLOT: u32 = 1
+pub const ROOM: u32 = 2
+pub const V_TS: u32 = 0
+pub const V_ROOM: u32 = 1
+
+/// Generates a problem: `days` x `slots` timeslots, `rooms` rooms and `lessons` lessons over
+/// `teachers` teachers and `groups` student groups.
+pub fn generate(days: u64, slots: u64, rooms: u64, lessons: u64, teachers: u64, groups: u64, seed: u64) -> School {
+    let r = std.rand.seeded(seed)
+    let s = School { ts_day: [], ts_start: [], ts_end: [], rooms, subject: [], teacher: [], group: [] }
+    for d in 0..days {
+        for k in 0..slots {
+            s.ts_day.push(d.to_i64())
+            let start = 8 * 60 + 30 + k.to_i64() * 60
+            s.ts_start.push(start)
+            s.ts_end.push(start + 50)
+        }
+    }
+    for i in 0..lessons {
+        s.group.push((i % groups).to_i64())
+        s.teacher.push(r.below(teachers).to_i64())
+        s.subject.push(r.below(8).to_i64())
+    }
+    s
+}
+
+pub fn model(s: School) -> bloodfold.Model<School> {
+    let m = bloodfold.Model.new<School>()
+    let _ = m.entity("Lesson", s.subject.len())
+    let _ = m.fact("Timeslot", s.ts_day.len())
+    let _ = m.fact("Room", s.rooms)
+    let _ = m.var("timeslot", LESSON, TIMESLOT)
+    let _ = m.var("room", LESSON, ROOM)
+    m
+}
+
+// Accessors on tuples (`a` is the left lesson, `b` the right one).
+pub fn ts(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.val(V_TS, t.a()) }
+pub fn room(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.val(V_ROOM, t.a()) }
+pub fn teacher(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.facts.teacher[t.a().to_u64()] }
+pub fn group(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.facts.group[t.a().to_u64()] }
+pub fn subject(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.facts.subject[t.a().to_u64()] }
+pub fn day(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.facts.ts_day[ts(s, t).to_u64()] }
+
+fn different_rooms(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> bool {
+    s.val(V_ROOM, t.a()) != s.val(V_ROOM, t.b())
+}
+
+/// The second lesson starts within 30 minutes after the first one ends.
+fn back_to_back(s: bloodfold.Sol<School>, a: i64, b: i64) -> bool {
+    let gap = s.facts.ts_start[s.val(V_TS, b).to_u64()] - s.facts.ts_end[s.val(V_TS, a).to_u64()]
+    gap >= 0 && gap <= 30
+}
+
+fn consecutive(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> bool { back_to_back(s, t.a(), t.b()) }
+
+pub fn constraints() -> bloodfold.Network<School> {
+    let n = bloodfold.Network.new<School>(.HardSoft)
+    let hard = bloodfold.Score.hard_soft(1, 0)
+    let soft = bloodfold.Score.hard_soft(0, 1)
+
+    let rc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(room, room)])
+    let _ = n.penalize(rc, "Room conflict", hard)
+
+    let tc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(teacher, teacher)])
+    let _ = n.penalize(tc, "Teacher conflict", hard)
+
+    let gc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(group, group)])
+    let _ = n.penalize(gc, "Student group conflict", hard)
+
+    let same_teacher = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(teacher, teacher)])
+    let unstable = n.filter(same_teacher, different_rooms)
+    let _ = n.penalize(unstable, "Teacher room stability", soft)
+
+    let lessons = n.for_each(LESSON)
+    let te = n.join(lessons, lessons, [bloodfold.Joiner.equal(teacher, teacher), bloodfold.Joiner.equal(day, day)])
+    let te2 = n.filter(te, consecutive)
+    let _ = n.reward(te2, "Teacher time efficiency", soft)
+
+    let sv = n.join(lessons, lessons, [
+        bloodfold.Joiner.equal(subject, subject),
+        bloodfold.Joiner.equal(group, group),
+        bloodfold.Joiner.equal(day, day),
+    ])
+    let sv2 = n.filter(sv, consecutive)
+    let _ = n.penalize(sv2, "Student group subject variety", soft)
+    n
+}
+
+/// The same constraints, computed from scratch (for differential testing).
+pub fn easy_score(s: bloodfold.Sol<School>) -> bloodfold.Score {
+    let hard: i64 = 0
+    let soft: i64 = 0
+    let n = s.facts.subject.len().to_i64()
+    for a in 0..n {
+        if !s.is_assigned(V_TS, a) || !s.is_assigned(V_ROOM, a) { continue }
+        for b in 0..n {
+            if !s.is_assigned(V_TS, b) || !s.is_assigned(V_ROOM, b) { continue }
+            let ta = s.facts.teacher[a.to_u64()]
+            let tb = s.facts.teacher[b.to_u64()]
+            let same_ts = s.val(V_TS, a) == s.val(V_TS, b)
+            let same_day = s.facts.ts_day[s.val(V_TS, a).to_u64()] == s.facts.ts_day[s.val(V_TS, b).to_u64()]
+            if a < b {
+                if same_ts && s.val(V_ROOM, a) == s.val(V_ROOM, b) { hard -= 1 }
+                if same_ts && ta == tb { hard -= 1 }
+                if same_ts && s.facts.group[a.to_u64()] == s.facts.group[b.to_u64()] { hard -= 1 }
+                if ta == tb && s.val(V_ROOM, a) != s.val(V_ROOM, b) { soft -= 1 }
+            }
+            if ta == tb && same_day && back_to_back(s, a, b) { soft += 1 }
+            let same_sg = s.facts.subject[a.to_u64()] == s.facts.subject[b.to_u64()]
+                && s.facts.group[a.to_u64()] == s.facts.group[b.to_u64()]
+            if same_sg && same_day && back_to_back(s, a, b) { soft -= 1 }
+        }
+    }
+    bloodfold.Score.hard_soft(hard, soft)
+}

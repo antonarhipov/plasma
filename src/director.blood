@@ -201,6 +201,7 @@ pub fn Director.do_move<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: Move) -> M
             .Change { var, e, to: old }
         },
         .Swap { class, a, b } => {
+            if a == b { return .Swap { class, a, b } }
             d.before(class, a)
             d.before(class, b)
             let vars = d.model.class_vars[class.to_u64()].clone()
