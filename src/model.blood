@@ -28,6 +28,21 @@ pub struct VarDef<S> {
     allowed: Option<fn(Sol<S>, i64, i64) -> bool>,
     /// Sort key for Weakest/Strongest Fit: bigger is stronger.
     strength: Option<fn(Sol<S>, i64) -> i64>,
+    /// Keep the inverse relation (value -> entities) for `Sol.inverse`.
+    inverse: bool,
+}
+
+/// Where a shadow variable lives and when it is recomputed.
+@derive(Copy, std.Eq)
+pub enum ShadowOn {
+    /// On the entity whose source variables changed.
+    Entity,
+    /// On the values of list variable `lv`, in list order (cascading).
+    ListValue { lv: u32 },
+    /// On the owner entities of list variable `lv`, after their list changed.
+    ListOwner { lv: u32 },
+    /// On the values of basic variable `var`, after the entities pointing at them changed.
+    Inverse { var: u32 },
 }
 
 /// A shadow variable computed from genuine variables (or earlier shadows) of the same entity.
@@ -39,7 +54,7 @@ pub struct ShadowDef<S> {
     class: u32,
     sources: Vec<u32>,
     compute: fn(Sol<S>, i64) -> i64,
-    list: i64,
+    on: ShadowOn,
 }
 
 /// A list planning variable (Timefold's `@PlanningListVariable`): each entity of `class` holds
@@ -62,8 +77,12 @@ pub struct Model<S> {
     /// Shadow ids per genuine variable (shadows to refresh when it changes).
     var_shadows: Vec<Vec<u32>>,
     lists: Vec<ListVarDef>,
-    /// Shadow ids per list variable.
+    /// Shadow ids per list variable (on its values).
     list_shadows: Vec<Vec<u32>>,
+    /// Shadow ids per list variable (on its owners).
+    owner_shadows: Vec<Vec<u32>>,
+    /// Shadow ids per basic variable (on its values, via the inverse relation).
+    inverse_shadows: Vec<Vec<u32>>,
 }
 
 /// A working solution: the user's facts plus the solver-owned variable values.
@@ -84,10 +103,16 @@ pub struct Sol<S> {
     pos: Vec<Vec<i64>>,
     /// `pinned_prefix[list_var][entity]`: the first n elements of the list are pinned.
     pinned_prefix: Vec<Vec<u64>>,
+    /// `inverse[var][value]`: entities whose `var` is `value` (tracked variables only; built by
+    /// `refresh_all_shadows`).
+    inverse: Vec<Vec<Vec<i64>>>,
 }
 
 pub fn Model.new<S>() -> Model<S> {
-    Model<S> { classes: [], vars: [], shadows: [], class_vars: [], var_shadows: [], lists: [], list_shadows: [] }
+    Model<S> {
+        classes: [], vars: [], shadows: [], class_vars: [], var_shadows: [], lists: [], list_shadows: [],
+        owner_shadows: [], inverse_shadows: [],
+    }
 }
 
 fn Model.add_class<S>(mut m: Model<S>, name: str, kind: ClassKind, count: u64) -> u32 {
@@ -108,8 +133,9 @@ pub fn Model.fact<S>(mut m: Model<S>, name: str, count: u64) -> u32 {
 
 /// Declares a basic planning variable; returns its variable id.
 pub fn Model.var<S>(mut m: Model<S>, name: str, class: u32, range_class: u32) -> u32 {
-    m.vars.push(VarDef<S> { name: name.clone(), class, range_class, nullable: false, allowed: .None, strength: .None })
+    m.vars.push(VarDef<S> { name: name.clone(), class, range_class, nullable: false, allowed: .None, strength: .None, inverse: false })
     m.var_shadows.push([])
+    m.inverse_shadows.push([])
     let id = (m.vars.len() - 1).to_u32()
     m.class_vars[class.to_u64()].push(id)
     id
@@ -141,7 +167,7 @@ pub fn Model.shadow<S>(mut m: Model<S>, name: str, class: u32, sources: Vec<u32>
     for v in sources {
         m.var_shadows[v.to_u64()].push(id)
     }
-    m.shadows.push(ShadowDef<S> { name: name.clone(), class, sources: sources.clone(), compute, list: -1 })
+    m.shadows.push(ShadowDef<S> { name: name.clone(), class, sources: sources.clone(), compute, on: .Entity })
     id
 }
 
@@ -149,6 +175,7 @@ pub fn Model.shadow<S>(mut m: Model<S>, name: str, class: u32, sources: Vec<u32>
 pub fn Model.list_var<S>(mut m: Model<S>, name: str, class: u32, value_class: u32) -> u32 {
     m.lists.push(ListVarDef { name: name.clone(), class, value_class, allows_unassigned: false })
     m.list_shadows.push([])
+    m.owner_shadows.push([])
     (m.lists.len() - 1).to_u32()
 }
 
@@ -162,8 +189,38 @@ pub fn Model.allow_unassigned_values<S>(mut m: Model<S>, lv: u32) {
 pub fn Model.list_shadow<S>(mut m: Model<S>, name: str, lv: u32, compute: fn(Sol<S>, i64) -> i64) -> u32 {
     let id = m.shadows.len().to_u32()
     let class = m.lists[lv.to_u64()].value_class
-    m.shadows.push(ShadowDef<S> { name: name.clone(), class, sources: [], compute, list: lv.to_i64() })
+    m.shadows.push(ShadowDef<S> { name: name.clone(), class, sources: [], compute, on: .ListValue { lv } })
     m.list_shadows[lv.to_u64()].push(id)
+    id
+}
+
+/// Declares a shadow variable on the owner entities of list variable `lv`, recomputed after
+/// their list changes and after the list's value shadows (e.g. a vehicle's total load or its
+/// return time).
+pub fn Model.owner_shadow<S>(mut m: Model<S>, name: str, lv: u32, compute: fn(Sol<S>, i64) -> i64) -> u32 {
+    let id = m.shadows.len().to_u32()
+    let class = m.lists[lv.to_u64()].class
+    m.shadows.push(ShadowDef<S> { name: name.clone(), class, sources: [], compute, on: .ListOwner { lv } })
+    m.owner_shadows[lv.to_u64()].push(id)
+    id
+}
+
+/// Keeps the inverse relation of basic variable `var`: `Sol.inverse(var, value)` lists the
+/// entities whose `var` is `value` (Timefold's `@InverseRelationShadowVariable`). When the
+/// value class is an entity class, the score calculator also hears about the value objects
+/// whose inverse changed.
+pub fn Model.track_inverse<S>(mut m: Model<S>, var: u32) {
+    m.vars[var.to_u64()].inverse = true
+}
+
+/// Declares a shadow variable on the values of basic variable `var`, recomputed when the set of
+/// entities pointing at a value changes; `compute` usually reads `Sol.inverse`.
+pub fn Model.inverse_shadow<S>(mut m: Model<S>, name: str, var: u32, compute: fn(Sol<S>, i64) -> i64) -> u32 {
+    m.track_inverse(var)
+    let id = m.shadows.len().to_u32()
+    let class = m.vars[var.to_u64()].range_class
+    m.shadows.push(ShadowDef<S> { name: name.clone(), class, sources: [], compute, on: .Inverse { var } })
+    m.inverse_shadows[var.to_u64()].push(id)
     id
 }
 
@@ -218,7 +275,7 @@ pub fn Sol.new<S>(m: Model<S>, move facts: S) -> Sol<S> from { facts } {
         pos.push(Vec.filled<i64>(nv, UNASSIGNED))
         pinned_prefix.push(Vec.filled<u64>(n, 0))
     }
-    Sol<S> { facts, vars, shadows, pinned, counts, lists, owner, pos, pinned_prefix }
+    Sol<S> { facts, vars, shadows, pinned, counts, lists, owner, pos, pinned_prefix, inverse: [] }
 }
 
 /// The value of planning variable `var` on `entity`, or `UNASSIGNED`.
@@ -286,19 +343,52 @@ pub fn Sol.init_score<S>(s: Sol<S>, m: Model<S>) -> i64 {
 
 /// Recomputes every shadow variable of every entity (in declaration order).
 pub fn Sol.refresh_all_shadows<S>(mut s: Sol<S>, m: Model<S>) {
+    s.rebuild_inverse(m)
     for li in 0..m.lists.len() {
         for e in 0..s.lists[li].len() {
             s.refresh_list_shadows(m, li.to_u32(), e.to_i64(), 0)
         }
     }
     for si in 0..m.shadows.len() {
-        if m.shadows[si].list >= 0 { continue }
+        if m.shadows[si].on is .ListValue { .. } { continue }
         let f = m.shadows[si].compute
         let n = s.counts[m.shadows[si].class.to_u64()]
         for e in 0..n {
             let v = f(s, e.to_i64())
             s.shadows[si][e] = v
         }
+    }
+}
+
+/// Rebuilds the inverse relation of every tracked variable from the variable values.
+pub fn Sol.rebuild_inverse<S>(mut s: Sol<S>, m: Model<S>) {
+    let inv: Vec<Vec<Vec<i64>>> = []
+    for vi in 0..m.vars.len() {
+        let per: Vec<Vec<i64>> = []
+        if m.vars[vi].inverse {
+            for _ in 0..m.classes[m.vars[vi].range_class.to_u64()].count { per.push([]) }
+            for e in 0..s.vars[vi].len() {
+                let x = s.vars[vi][e]
+                if x != UNASSIGNED { per[x.to_u64()].push(e.to_i64()) }
+            }
+        }
+        inv.push(per)
+    }
+    s.inverse = inv
+}
+
+/// The entities whose variable `var` is `value` (in no particular order). `var` must be
+/// tracked (`Model.track_inverse`).
+pub fn Sol.inverse<S>(s: Sol<S>, var: u32, value: i64) -> [i64] from { s } {
+    s.inverse[var.to_u64()][value.to_u64()].view_of()
+}
+
+/// Recomputes the owner shadows of entity `e` of list variable `lv`.
+pub fn Sol.refresh_owner_shadows<S>(mut s: Sol<S>, m: Model<S>, lv: u32, e: i64) {
+    for sid in m.owner_shadows[lv.to_u64()] {
+        let f = m.shadows[sid.to_u64()].compute
+        let x = f(s, e)
+        s.shadows[sid.to_u64()][e.to_u64()] = x
     }
 }
 

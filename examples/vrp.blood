@@ -20,6 +20,7 @@ pub const VEHICLE: u32 = 0
 pub const VISIT: u32 = 1
 pub const L_VISITS: u32 = 0
 pub const SH_ARRIVAL: u32 = 0
+pub const SH_LOAD: u32 = 1
 
 pub fn generate(vehicles: u64, visits: u64, seed: u64) -> Fleet {
     let r = std.rand.seeded(seed)
@@ -81,12 +82,20 @@ pub fn leg_home(s: bloodfold.Sol<Fleet>, e: i64) -> i64 {
     dist(s.facts.x[last], s.facts.y[last], s.facts.depot_x, s.facts.depot_y)
 }
 
+/// A vehicle's total demand (an owner shadow).
+fn vehicle_load(s: bloodfold.Sol<Fleet>, e: i64) -> i64 {
+    let t: i64 = 0
+    for v in s.list(L_VISITS, e) { t += s.facts.demand[v.to_u64()] }
+    t
+}
+
 pub fn model(f: Fleet) -> bloodfold.Model<Fleet> {
     let m = bloodfold.Model.new<Fleet>()
     let _ = m.entity("Vehicle", f.capacity.len())
     let _ = m.entity("Visit", f.x.len())
     let _ = m.list_var("visits", VEHICLE, VISIT)
     let _ = m.list_shadow("arrival", L_VISITS, arrival)
+    let _ = m.owner_shadow("load", L_VISITS, vehicle_load)
     m
 }
 

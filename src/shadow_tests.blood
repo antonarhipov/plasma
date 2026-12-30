@@ -1,0 +1,108 @@
+namespace bloodfold.shadow_tests
+
+/// Task assignment: each task runs on a machine; a machine's load is an inverse shadow.
+pub struct Shop { duration: Vec<i64>, capacity: Vec<i64> }
+
+const TASK: u32 = 0
+const MACHINE: u32 = 1
+const V_MACHINE: u32 = 0
+const SH_LOAD: u32 = 0
+
+fn load(s: bloodfold.Sol<Shop>, m: i64) -> i64 {
+    let t: i64 = 0
+    for e in s.inverse(V_MACHINE, m) { t += s.facts.duration[e.to_u64()] }
+    t
+}
+
+fn shop(seed: u64) -> Shop {
+    let r = std.rand.seeded(seed)
+    let f = Shop { duration: [], capacity: [] }
+    for _ in 0..24 { f.duration.push(1 + r.below(9).to_i64()) }
+    for _ in 0..4 { f.capacity.push(25 + r.below(10).to_i64()) }
+    f
+}
+
+fn shop_model(f: Shop) -> bloodfold.Model<Shop> {
+    let m = bloodfold.Model.new<Shop>()
+    let _ = m.entity("Task", f.duration.len())
+    // Machines are entities without variables, so the calculator hears when their load changes.
+    let _ = m.entity("Machine", f.capacity.len())
+    let _ = m.var("machine", TASK, MACHINE)
+    let _ = m.inverse_shadow("load", V_MACHINE, load)
+    m
+}
+
+fn over(s: bloodfold.Sol<Shop>, t: bloodfold.Tuple) -> bool { s.shadow(SH_LOAD, t.a()) > s.facts.capacity[t.a().to_u64()] }
+fn excess(s: bloodfold.Sol<Shop>, t: bloodfold.Tuple) -> i64 { s.shadow(SH_LOAD, t.a()) - s.facts.capacity[t.a().to_u64()] }
+fn used(s: bloodfold.Sol<Shop>, t: bloodfold.Tuple) -> bool { s.inverse(V_MACHINE, t.a()).len > 0 }
+
+fn shop_network() -> bloodfold.Network<Shop> {
+    let n = bloodfold.Network.new<Shop>(.HardSoft)
+    let ms = n.for_each(MACHINE)
+    let _ = n.penalize_by(n.filter(ms, over), "Machine capacity", bloodfold.Score.hard_soft(1, 0), excess)
+    let _ = n.penalize(n.filter(ms, used), "Machines in use", bloodfold.Score.hard_soft(0, 1))
+    n
+}
+
+/// From scratch, without the inverse relation.
+fn shop_easy(s: bloodfold.Sol<Shop>) -> bloodfold.Score {
+    let f = s.facts
+    let loads = Vec.filled<i64>(f.capacity.len(), 0)
+    let any = Vec.filled<bool>(f.capacity.len(), false)
+    for e in 0..f.duration.len() {
+        let m = s.val(V_MACHINE, e.to_i64())
+        if m == bloodfold.UNASSIGNED { continue }
+        loads[m.to_u64()] += f.duration[e]
+        any[m.to_u64()] = true
+    }
+    let hard: i64 = 0
+    let soft: i64 = 0
+    for m in 0..loads.len() {
+        if loads[m] > f.capacity[m] { hard -= loads[m] - f.capacity[m] }
+        if any[m] { soft -= 1 }
+    }
+    bloodfold.Score.hard_soft(hard, soft)
+}
+
+test "inverse relation and its shadow follow every move" (seed: u64) {
+    let f = shop(seed)
+    let m = shop_model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let r = std.rand.seeded(seed + 100)
+    for e in 0..20 { s.assign(V_MACHINE, e.to_i64(), r.below(4).to_i64()) }
+    let d = bloodfold.Director.new(move m, move s, shop_network())
+    assert d.score().without_init() == shop_easy(d.sol)
+    let mv = bloodfold.Movable.of(d)
+    let sels: Vec<bloodfold.Selector> = [bloodfold.Selector.change(), bloodfold.Selector.swap(), bloodfold.Selector.pillar_change()]
+    let done: u64 = 0
+    for k in 0..300 {
+        let .Some(x) = sels[k % 3].random_move(d, mv, mut r) else { continue }
+        done += 1
+        let before = d.score()
+        let undo = d.do_move(x)
+        assert d.score().without_init() == shop_easy(d.sol)
+        if r.below(2) == 0 {
+            let _ = d.do_move(undo)
+            assert d.score() == before
+        }
+    }
+    assert done > 200
+    for mi in 0..4 {
+        let total: i64 = 0
+        for e in 0..24 {
+            if d.sol.val(V_MACHINE, e.to_i64()) == mi.to_i64() { total += d.sol.facts.duration[e] }
+        }
+        assert d.sol.shadow(SH_LOAD, mi.to_i64()) == total
+    }
+}
+
+test "solving with an inverse shadow" {
+    let f = shop(3)
+    let m = shop_model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let cfg = bloodfold.SolverConfig<Shop> { term: bloodfold.Termination { steps: 2000 }, env: .StepAssert }
+    let r = bloodfold.solve(move m, move s, shop_network(), cfg)
+    assert r.stats.corruptions == 0
+    assert r.score.is_initialized()
+    assert r.score.without_init() == shop_easy(r.sol)
+}

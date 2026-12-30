@@ -36,6 +36,11 @@ test "list network matches easy score through random list moves" (seed: u64) {
         }
     }
     assert done > 300
+    for e in 0..3 {
+        let t: i64 = 0
+        for v in d.sol.list(lv, e.to_i64()) { t += d.sol.facts.demand[v.to_u64()] }
+        assert d.sol.shadow(bloodfold.examples.vrp.SH_LOAD, e.to_i64()) == t
+    }
     // Every value sits in at most one list, at the position it records.
     for e in 0..3 {
         let l = d.sol.list(lv, e.to_i64())

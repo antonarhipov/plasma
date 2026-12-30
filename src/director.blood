@@ -63,8 +63,10 @@ fn Director.refresh_shadows<S, C>(mut d: Director<S, C>, var: u32, e: i64) {
     }
 }
 
-/// Writes a value without notifying the calculator (the caller brackets it).
-fn Director.write<S, C>(mut d: Director<S, C>, var: u32, e: i64, value: i64) {
+/// Writes a value without notifying the calculator about `e` (the caller brackets it). With a
+/// tracked inverse, the value objects on both sides are updated and, when they are entities,
+/// bracketed here.
+fn Director.write<S, C: ScoreCalc<S>>(mut d: Director<S, C>, var: u32, e: i64, value: i64) {
     let old = d.sol.vars[var.to_u64()][e.to_u64()]
     if old == value { return }
     if !d.model.vars[var.to_u64()].nullable {
@@ -73,6 +75,39 @@ fn Director.write<S, C>(mut d: Director<S, C>, var: u32, e: i64, value: i64) {
     }
     d.sol.vars[var.to_u64()][e.to_u64()] = value
     d.refresh_shadows(var, e)
+    if d.model.vars[var.to_u64()].inverse {
+        if old != UNASSIGNED { d.inverse_edit(var, old, e, false) }
+        if value != UNASSIGNED { d.inverse_edit(var, value, e, true) }
+    }
+}
+
+/// Adds `e` to (or removes it from) the inverse set of `value`, and refreshes the value's
+/// inverse shadows inside a calculator bracket when the value class is an entity class.
+fn Director.inverse_edit<S, C: ScoreCalc<S>>(mut d: Director<S, C>, var: u32, value: i64, e: i64, add: bool) {
+    let rc = d.model.vars[var.to_u64()].range_class
+    let notify = d.model.classes[rc.to_u64()].kind == .Entity
+    if notify { d.before(rc, value) }
+    let vi = var.to_u64()
+    let xi = value.to_u64()
+    if add {
+        d.sol.inverse[vi][xi].push(e)
+    } else {
+        let n = d.sol.inverse[vi][xi].len()
+        for i in 0..n {
+            if d.sol.inverse[vi][xi][i] == e {
+                let _ = d.sol.inverse[vi][xi].swap_remove(i) ?? 0
+                break
+            }
+        }
+    }
+    let cnt = d.model.inverse_shadows[vi].len()
+    for i in 0..cnt {
+        let sid = d.model.inverse_shadows[vi][i]
+        let f = d.model.shadows[sid.to_u64()].compute
+        let x = f(d.sol, value)
+        d.sol.shadows[sid.to_u64()][xi] = x
+    }
+    if notify { d.after(rc, value) }
 }
 
 pub fn Director.before<S, C: ScoreCalc<S>>(mut d: Director<S, C>, class: u32, e: i64) {

@@ -268,6 +268,7 @@ pub fn Director.set_lists<S, C: ScoreCalc<S>>(mut d: Director<S, C>, lv: u32, en
     if !d.model.lists[li].allows_unassigned { d.init += unassigned_before - unassigned_after }
     for k in 0..ents.len() {
         d.sol.refresh_list_shadows(d.model, lv, ents[k], froms[k])
+        d.sol.refresh_owner_shadows(d.model, lv, ents[k])
     }
     for e in ents { d.after(oc, e) }
     for v in affected { d.after(vc, v) }
