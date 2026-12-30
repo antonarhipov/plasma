@@ -53,6 +53,8 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
 - Objects are indices, not Java objects; facts live in a user type `S`, variable values in
   `Sol<S>`. There is no `@PlanningId` lookup: indices are the identity.
 - Configuration is code (`SolverConfig<S>`), not XML/YAML.
+- The domain is declared with builder calls (`Model.entity`, `Model.var`, ...) where Timefold
+  uses annotations. A Blood `@derive` could generate those calls; it would be sugar only.
 - Constraint functions are top-level functions over `(Sol<S>, Tuple)`; Blood can't store
   capturing closures.
 - Tuple elements and collector results are `i64`. Load balance reports `n * sum((x - mean)^2)`
@@ -70,5 +72,4 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
 - Shuffled selection is a uniform shuffle up to 65536 moves per step and an affine permutation
   of move indexes above that. Pillar, sublist, k-opt and ruin-and-recreate selectors are
   sampled (100 per step) under non-random orders rather than enumerated.
-- Compile-time derives for the domain model (Blood `@deriver` exists; not used yet).
 - Spring Boot, Quarkus, JSON/JPA integrations (out of scope).
