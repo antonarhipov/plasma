@@ -2,5 +2,5 @@ Package {
     name: "plasma.examples"
     version: "0.1.0"
     entry: "plasma.examples.timetable.main"
-    deps: [Dep { name: "plasma" }]
+    deps: [Dep { name: "plasma", caps: [.Scheduler] }]
 }

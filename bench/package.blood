@@ -1,5 +1,5 @@
 Package {
     name: "plasma.bench"
     version: "0.1.0"
-    deps: [Dep { name: "plasma" }, Dep { name: "plasma.examples" }]
+    deps: [Dep { name: "plasma", caps: [.Scheduler] }, Dep { name: "plasma.examples", caps: [.Scheduler] }]
 }
