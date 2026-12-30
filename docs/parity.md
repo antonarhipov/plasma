@@ -10,7 +10,9 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
   cascading list shadows in list order, list owner shadows, inverse relation shadows for basic
   variables (`Sol.inverse`, value entities are notified).
 - **Scores**: Simple, HardSoft, HardMediumSoft, Bendable (up to 6 levels), HardSoftDecimal
-  (fixed point); init score for unassigned variables; feasibility.
+  (fixed point); feasibility. The score also carries an init count for unassigned variables,
+  used internally. Timefold 2.x dropped it from its public scores, and bloodfold's text form
+  shows it only while a solution is incomplete.
 - **Score calculation**: easy (`EasyCalc`), incremental (implement `ScoreCalc<S>`), Constraint
   Streams.
 - **Constraint Streams**: `for_each`, `for_each_including_unassigned`, `for_each_unique_pair`,
@@ -35,7 +37,8 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
   (any k; on one entity's list, like Timefold's `KOptListMove`, which "selects an entity, remove
   `k` edges from its list variable, and add `k` new edges"), ruin and recreate (list); weighted
   union of selectors.
-- **Exhaustive search**: brute force, branch and bound.
+- **Exhaustive search**: brute force, branch and bound, pruning by bound only under an
+  only-down initializing score trend (Timefold's `initializingScoreTrend`).
 - **Termination**: time spent, unimproved time, step count, unimproved step count, move count,
   score calculation count, best score limit, feasible, diminished returns; OR / AND.
 - **Environment modes**: reproducible (seeded), phase assert, step assert, full assert (incremental
@@ -184,8 +187,9 @@ employee assignments, every constraint's total equals bloodfold's.
 
 - `SolverManager` jobs are plain data that build their problem inside the worker (a
   `SolverJob` trait): Blood won't move a `Model` or a function pointer across tasks. Results
-  come back as plain data; `Sol.load(result)` puts one into a solution of the same problem. Fact changes are data (`FactChange`) applied
-  by a function in the config, not closures as in Timefold.
+  come back as plain data; `Sol.load(result)` puts one into a solution of the same problem.
+- Fact changes are data (`FactChange`) applied by a function in the config, not closures as in
+  Timefold: Blood's stored functions can't capture.
 
 ## Out of scope
 
