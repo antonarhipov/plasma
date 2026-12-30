@@ -62,7 +62,8 @@ Full examples: [school timetabling](examples/school.blood),
 | `@PlanningEntity`, problem facts | `Model.entity`, `Model.fact` (objects are indices `0..count`) |
 | `@PlanningVariable` (`allowsUnassigned`) | `Model.var`, `Model.nullable_var`, `Model.set_allowed` (entity value ranges) |
 | `@PlanningListVariable` | `Model.list_var`, `Model.allow_unassigned_values` |
-| `@ShadowVariable` | `Model.shadow` (same entity), `Model.list_shadow` (cascading, list order) |
+| `@ShadowVariable` | `Model.shadow` (same entity), `Model.list_shadow` (cascading, list order), `Model.owner_shadow` |
+| `@InverseRelationShadowVariable` | `Model.track_inverse`, `Model.inverse_shadow`, `Sol.inverse` |
 | `@PlanningPin`, `@PlanningPinToIndex` | `Sol.pin`, `Sol.pin_prefix` |
 | `ConstraintProvider` | a function returning `Network<S>` |
 | `forEach`, `join`, `filter`, `ifExists`, `groupBy`, `map`, `concat`, `distinct` | `Network.for_each`, `.join`, `.filter`, `.if_exists`, `.group_by`, `.map`, `.concat`, `.distinct` |
@@ -71,6 +72,8 @@ Full examples: [school timetabling](examples/school.blood),
 | `penalize/reward/impact(...).asConstraint(name)` | `Network.penalize(_by)/reward(_by)/impact_by(stream, name, weight)` |
 | `EasyScoreCalculator`, `IncrementalScoreCalculator` | `EasyCalc`, or implement `ScoreCalc<S>` |
 | `SolverConfig` (XML) | `SolverConfig<S>` in code: phases, termination, seed, environment mode |
+| `SolverManager` | `SolverManager` + a `SolverJob` per problem id; `solve_stoppable` for one solve |
+| `selectionOrder`, `probabilityWeightFactory` | `LocalSearch.order`, `Model.set_selection_weight` + `Selector.probabilistic` |
 | `ConstraintVerifier` | `verify_constraint(...).penalizes_by(n)` |
 | `ScoreExplanation`, indictments | `Network.summary`, `.matches`, `.indictments` |
 

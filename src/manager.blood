@@ -1,0 +1,99 @@
+namespace bloodfold
+
+/// A solving job for `SolverManager`: plain data (ids, seeds, file names) that crosses to a
+/// worker task, where `build` makes the problem. Solver state never crosses tasks.
+pub trait SolverJob<S, C> {
+    /// The job's problem id (Timefold's `problemId`).
+    fn id(j: Self) -> u64;
+    /// The model, the starting solution and the score calculator.
+    fn build(j: Self) -> (Model<S>, Sol<S>, C);
+    fn config(j: Self) -> SolverConfig<S>;
+}
+
+/// The outcome of one job, as plain data.
+pub struct JobResult {
+    id: u64,
+    score: Score,
+    stats: Stats,
+    /// The best solution's variable values (`Sol.vars`) and list contents (`Sol.lists`).
+    vars: Vec<Vec<i64>>,
+    lists: Vec<Vec<Vec<i64>>>,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum SolverStatus { NotSolving, Queued, Solving, Done }
+
+/// Runs solving jobs on the task pool and lets other tasks stop them (Timefold's
+/// `SolverManager`). Linear: `SolverManager.close` it when done.
+pub struct SolverManager {
+    ids: Vec<u64>,
+    stops: Vec<std.tasks.CancelSource>,
+    status: Vec<std.sync.Atomic<u64>>,
+}
+
+const ST_QUEUED: u64 = 1
+const ST_SOLVING: u64 = 2
+const ST_DONE: u64 = 3
+
+/// A manager for the given problem ids, all queued.
+pub fn SolverManager.new(ids: Vec<u64>) -> SolverManager {
+    let stops: Vec<std.tasks.CancelSource> = []
+    let status: Vec<std.sync.Atomic<u64>> = []
+    for _ in ids {
+        stops.push(std.tasks.CancelSource.new())
+        status.push(std.sync.Atomic.new(ST_QUEUED))
+    }
+    SolverManager { ids: ids.clone(), stops, status }
+}
+
+fn SolverManager.slot(m: SolverManager, id: u64) -> Option<u64> {
+    for i in 0..m.ids.len() {
+        if m.ids[i] == id { return .Some(i) }
+    }
+    .None
+}
+
+/// Stops job `id` early; it returns its best solution so far (Timefold's `terminateEarly`).
+pub fn SolverManager.terminate_early(m: SolverManager, id: u64) {
+    if m.slot(id) is .Some(i) { m.stops[i].cancel() }
+}
+
+/// Stops every job early.
+pub fn SolverManager.terminate_all(m: SolverManager) {
+    for s in m.stops { s.cancel() }
+}
+
+pub fn SolverManager.status(m: SolverManager, id: u64) -> SolverStatus {
+    let .Some(i) = m.slot(id) else { return .NotSolving }
+    match m.status[i].load(.Acquire) {
+        1 => .Queued,
+        2 => .Solving,
+        3 => .Done,
+        _ => .NotSolving,
+    }
+}
+
+/// Solves every job in parallel and waits for all of them; results come in job order. Jobs
+/// whose id the manager doesn't know run without early termination.
+pub fn SolverManager.solve_all<S, C: ScoreCalc<S>, J: SolverJob<S, C> + std.Portable>(m: SolverManager, jobs: Vec<J>) -> Vec<JobResult> needs { std.tasks.Tasks } {
+    std.tasks.par_map(jobs) { j =>
+        let id = j.id()
+        let slot = m.slot(id)
+        let (model, sol, calc) = j.build()
+        let cfg = j.config()
+        let r = if slot is .Some(i) {
+            m.status[i].store(ST_SOLVING, .Release)
+            solve_stoppable(move model, move sol, move calc, cfg, m.stops[i])
+        } else {
+            solve(move model, move sol, move calc, cfg)
+        }
+        if slot is .Some(i) { m.status[i].store(ST_DONE, .Release) }
+        JobResult { id, score: r.score, stats: r.stats, vars: r.sol.vars.clone(), lists: r.sol.lists.clone() }
+    }
+}
+
+pub fn SolverManager.close(move m: SolverManager) {
+    let SolverManager { ids, stops, status } = move m
+    for s in move stops { std.tasks.CancelSource.close(move s) }
+    for a in move status { let _ = std.sync.Atomic.into_inner(move a) }
+}

@@ -6,8 +6,9 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
 
 - **Domain**: entity and fact classes; basic planning variables, nullable (`allowsUnassigned`);
   entity-scoped value ranges (`Model.set_allowed`); list variables with unassigned values;
-  pinned entities and pinned list prefixes; shadow variables (same-entity declarative,
-  cascading list shadows in list order).
+  pinned entities and pinned list prefixes; shadow variables: same-entity declarative,
+  cascading list shadows in list order, list owner shadows, inverse relation shadows for basic
+  variables (`Sol.inverse`, value entities are notified).
 - **Scores**: Simple, HardSoft, HardMediumSoft, Bendable (up to 6 levels), HardSoftDecimal
   (fixed point); init score for unassigned variables; feasibility.
 - **Score calculation**: easy (`EasyCalc`), incremental (implement `ScoreCalc<S>`), Constraint
@@ -23,15 +24,19 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
   types; cartesian product over an entity's variables; list value insertion.
 - **Local search**: Hill Climbing, Late Acceptance, Diversified Late Acceptance, Simulated
   Annealing, Tabu (entity, value, move, undo-move; aspiration), Great Deluge, Step Counting
-  Hill Climbing; forager accepted count limit and pick early; random tie breaking.
+  Hill Climbing; forager accepted count limit and pick early; random tie breaking. Selection
+  order: random, original, shuffled, sorted (by difficulty); probabilistic entity selection by
+  weight.
 - **Moves**: change, swap, pillar change, pillar swap, ruin and recreate (basic variables);
-  list change, list swap, sublist change, sublist swap (both with reversal), 2-opt, ruin and
-  recreate (list); weighted union of selectors.
+  list change, list swap, sublist change, sublist swap (both with reversal), 2-opt, k-opt
+  (intra-route, any k), ruin and recreate (list); weighted union of selectors.
 - **Exhaustive search**: brute force, branch and bound.
 - **Termination**: time spent, unimproved time, step count, unimproved step count, move count,
   score calculation count, best score limit, feasible, diminished returns; OR / AND.
 - **Environment modes**: reproducible (seeded), phase assert, step assert, full assert (incremental
   vs full recalculation after each move, and undo checks).
+- **SolverManager**: jobs by problem id solved in parallel on the task pool, per-job status,
+  `terminate_early(id)` and `terminate_all` from another task.
 - **Solving**: early termination from another task (`solve_stoppable` with a
   `std.tasks.CancelSource`), best solution callback, warm starts from partial solutions, real-time planning
   (`Model.resize_class` + `Sol.resize` + pinning), parallel independent solves with
@@ -55,11 +60,13 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
 
 ## Not yet
 
-- A `SolverManager` type with job ids and queued problem changes. The pieces exist (fork a
-  `solve_stoppable`, cancel it, `resize` and re-solve), but a generic manager over `S` is
-  refused by Blood's ownership checker (`S` is not provably shareable across tasks).
-- Shadow variables on list owners (e.g. a vehicle's total load as a shadow); use `group_by`.
-- k-opt beyond 2-opt; sorted or probabilistic entity selection inside local search.
-- Inverse relation shadow variables for basic variables (join instead).
+- `SolverManager` jobs are plain data that build their problem inside the worker (a
+  `SolverJob` trait): Blood won't move a `Model` or a function pointer across tasks. Results
+  come back as variable values, not as a `Sol<S>`. There is no queued problem-change API;
+  stop, `resize` and re-solve instead.
+- k-opt across two routes (Timefold's k-opt also reconnects between lists).
+- Shuffled selection is an affine permutation of move indexes, not a uniform shuffle; pillar,
+  sublist, k-opt and ruin-and-recreate selectors are sampled (100 per step) under non-random
+  orders rather than enumerated.
 - Compile-time derives for the domain model (Blood `@deriver` exists; not used yet).
 - Spring Boot, Quarkus, JSON/JPA integrations (out of scope).
