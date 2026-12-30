@@ -12,9 +12,10 @@ acceptance with change and swap moves), 10 seconds, Apple Silicon, one thread.
 | | moves evaluated / s | best score after 10 s |
 |---|---|---|
 | Timefold 2.9.0 (JDK 25, default PHASE_ASSERT mode) | 121,457 | 0hard/-865soft |
-| bloodfold (Blood 0.0.25, `--release`) | 152,719 | 0hard/-783soft |
+| bloodfold (Blood 0.0.25, `--release`) | 151,779 | 0hard/-760soft |
 
-Timefold's own `SolutionManager.update` scores bloodfold's final timetable as `0hard/-783soft`,
+Timefold's own `SolutionManager.update` scores bloodfold's final timetable (from an earlier
+run, `0hard/-783soft`) the same,
 matching bloodfold's incremental score. (Before late acceptance took over Timefold 2.x's buffer
 reset on a new hard score, bloodfold reached `0hard/37soft` here. The reset is Timefold's
 behavior, so parity wins.)
@@ -52,9 +53,9 @@ Timefold models arrival time with `@ShadowVariable` + `@ShadowSources` on
 
 | seed | bloodfold best | bloodfold moves/s | Timefold 2.9.0 best | Timefold moves/s |
 |---|---|---|---|---|
-| 2 | 0hard/-1729soft | 143,815 | 0hard/-1979soft | 159,082 |
-| 3 | 0hard/-1656soft | 143,959 | 0hard/-1945soft | 165,403 |
-| 4 | 0hard/-1761soft | 143,351 | 0hard/-2073soft | 164,258 |
+| 2 | 0hard/-2050soft | 131,966 | 0hard/-1979soft | 159,082 |
+| 3 | 0hard/-2045soft | 131,218 | 0hard/-1945soft | 165,403 |
+| 4 | 0hard/-2161soft | 131,714 | 0hard/-2073soft | 164,258 |
 
 Timefold evaluates list moves about 15% faster here; bloodfold's runs ended with shorter routes
 on every seed. The search paths and default neighbourhoods differ, so this is indicative only.
@@ -98,20 +99,26 @@ sides. The two runs are different random samples of the same algorithm:
 
 | seed | bloodfold best | bloodfold moves/s | Timefold best | Timefold moves/s |
 |---|---|---|---|---|
-| 1 | 0hard/0medium/-124soft | 269,751 | 0hard/0medium/-67soft | 75,983 |
-| 2 | 0hard/0medium/-140soft | 272,643 | 0hard/0medium/-144soft | 74,746 |
-| 3 | 0hard/0medium/-127soft | 269,170 | 0hard/0medium/-119soft | 75,814 |
-| 4 | 0hard/0medium/-41soft | 231,382 | 0hard/0medium/-44soft | 65,513 |
+| 1 | 0hard/0medium/-66soft | 281,877 | 0hard/0medium/-67soft | 75,983 |
+| 2 | 0hard/0medium/-144soft | 272,851 | 0hard/0medium/-144soft | 74,746 |
+| 3 | 0hard/0medium/-119soft | 277,129 | 0hard/0medium/-119soft | 75,814 |
+| 4 | 0hard/0medium/-41soft | 238,089 | 0hard/0medium/-44soft | 65,513 |
+
+Both solvers now draw the same random numbers in the same places (`docs/parity.md`), so a
+time-limited run follows the same search path and differs only in how far it gets in 10
+seconds. That is why the employee scores nearly coincide. For routing, bloodfold's default
+union used to add sublist moves and 3-opt and reached about -1700; it is now Timefold's
+(list change, list swap, 2-opt), and so are the results.
 
 **Same deterministic search on both sides:** Timefold's documented tabu search (entity tabu 7,
 accepted count limit 1000, change and swap moves in `ORIGINAL` selection order), stopped after
 300 local search steps (`... 120 - K tabu 30 14 300`). Moves come in the same order on both
-sides, so the only randomness left is the pick among tied best moves:
+sides, and the pick among tied best moves uses the same random stream:
 
 | seed | bloodfold best | Timefold best |
 |---|---|---|
 | 1 | 0hard/0medium/-128soft | 0hard/0medium/-128soft |
-| 2 | 0hard/0medium/-320soft | 0hard/0medium/-319soft |
+| 2 | 0hard/0medium/-319soft | 0hard/0medium/-319soft |
 | 3 | 0hard/0medium/-151soft | 0hard/0medium/-151soft |
 
 ```
