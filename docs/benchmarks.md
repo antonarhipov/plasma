@@ -5,16 +5,19 @@
 Same generated problem in both (5 days x 10 timeslots, 10 rooms, 400 lessons, 40 teachers,
 20 student groups, SplitMix64 seed 1; the generators produce identical data, checked by a
 teacher checksum of 7630), same six constraints (`examples/school.blood`,
-`bench/java/src/main/java/bench/SchoolBench.java`), default phases (First Fit, then Late
-Acceptance with change and swap moves), 10 seconds, Apple Silicon, one thread.
+`bench/java/src/main/java/bench/SchoolBench.java`), default phases (Timefold's default
+construction, which is first fit here since lessons declare no difficulty, then late
+acceptance with change and swap moves), 10 seconds, Apple Silicon, one thread.
 
 | | moves evaluated / s | best score after 10 s |
 |---|---|---|
-| Timefold 2.9.0 (JDK 25, default PHASE_ASSERT mode) | 122,562 | 0hard/-862soft |
-| bloodfold (Blood 0.0.25, `--release`) | ~165,000 | 0hard/37soft |
+| Timefold 2.9.0 (JDK 25, default PHASE_ASSERT mode) | 121,457 | 0hard/-865soft |
+| bloodfold (Blood 0.0.25, `--release`) | 152,719 | 0hard/-783soft |
 
-Timefold's own `SolutionManager.update` scores bloodfold's final timetable as `0hard/37soft`,
-matching bloodfold's incremental score.
+Timefold's own `SolutionManager.update` scores bloodfold's final timetable as `0hard/-783soft`,
+matching bloodfold's incremental score. (Before late acceptance took over Timefold 2.x's buffer
+reset on a new hard score, bloodfold reached `0hard/37soft` here. The reset is Timefold's
+behavior, so parity wins.)
 
 Run them:
 
@@ -49,9 +52,9 @@ Timefold models arrival time with `@ShadowVariable` + `@ShadowSources` on
 
 | seed | bloodfold best | bloodfold moves/s | Timefold 2.9.0 best | Timefold moves/s |
 |---|---|---|---|---|
-| 2 | 0hard/-1788soft | 140,274 | 0hard/-1979soft | 159,082 |
-| 3 | 0hard/-1789soft | 137,188 | 0hard/-1945soft | 165,403 |
-| 4 | 0hard/-1871soft | 142,612 | 0hard/-2073soft | 164,258 |
+| 2 | 0hard/-1729soft | 143,815 | 0hard/-1979soft | 159,082 |
+| 3 | 0hard/-1656soft | 143,959 | 0hard/-1945soft | 165,403 |
+| 4 | 0hard/-1761soft | 143,351 | 0hard/-2073soft | 164,258 |
 
 Timefold evaluates list moves about 15% faster here; bloodfold's runs ended with shorter routes
 on every seed. The search paths and default neighbourhoods differ, so this is indicative only.
@@ -95,10 +98,10 @@ sides. The two runs are different random samples of the same algorithm:
 
 | seed | bloodfold best | bloodfold moves/s | Timefold best | Timefold moves/s |
 |---|---|---|---|---|
-| 1 | 0hard/0medium/-124soft | 266,596 | 0hard/0medium/-67soft | 75,983 |
-| 2 | 0hard/0medium/-140soft | 273,452 | 0hard/0medium/-144soft | 74,746 |
-| 3 | 0hard/0medium/-127soft | 274,352 | 0hard/0medium/-119soft | 75,814 |
-| 4 | 0hard/0medium/-41soft | 232,580 | 0hard/0medium/-44soft | 65,513 |
+| 1 | 0hard/0medium/-124soft | 269,751 | 0hard/0medium/-67soft | 75,983 |
+| 2 | 0hard/0medium/-140soft | 272,643 | 0hard/0medium/-144soft | 74,746 |
+| 3 | 0hard/0medium/-127soft | 269,170 | 0hard/0medium/-119soft | 75,814 |
+| 4 | 0hard/0medium/-41soft | 231,382 | 0hard/0medium/-44soft | 65,513 |
 
 **Same deterministic search on both sides:** Timefold's documented tabu search (entity tabu 7,
 accepted count limit 1000, change and swap moves in `ORIGINAL` selection order), stopped after
