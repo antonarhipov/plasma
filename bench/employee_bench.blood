@@ -20,7 +20,11 @@ fn checksums(f: bloodfold.examples.employees.Staff) -> str {
 pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     if std.sys.Env.arg(0) is .Some(a) {
         if a == "score" {
-            score_stdin()
+            score_stdin(false)
+            return
+        }
+        if a == "explain" {
+            score_stdin(true)
             return
         }
         if a == "random" {
@@ -86,7 +90,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     }
 }
 
-fn score_stdin() needs { std.sys.Stdio } {
+fn score_stdin(explain: bool) needs { std.sys.Stdio } {
     let f = bloodfold.examples.employees.generate(30, 14, 1)
     print_line(checksums(f))
     let m = bloodfold.examples.employees.model(f)
@@ -99,6 +103,21 @@ fn score_stdin() needs { std.sys.Stdio } {
         s.assign(bloodfold.examples.employees.V_EMP, std.num.parse_i64(p[1]) ?? 0, std.num.parse_i64(p[2]) ?? -1)
     }
     let d = bloodfold.Director.new(move m, move s, bloodfold.examples.employees.constraints())
+    if explain {
+        // Per constraint: total and match count; per shift and employee: indictment score and
+        // match count. Same line format as the Java side, for a sorted diff.
+        print_line("score ${d.score().to_text()}")
+        for c in d.calc.cons {
+            print_line("C ${c.name}|${c.total.to_text()}|${c.count}")
+            if !c.total.is_zero() { print_line("T ${c.name}|${c.total.to_text()}") }
+        }
+        for i in d.calc.indictments() {
+            let kind = if i.class == bloodfold.examples.employees.SHIFT { "shift" } else if i.class == bloodfold.examples.employees.EMPLOYEE { "employee" } else { "" }
+            if kind == "" { continue }
+            print_line("I $kind ${i.e}|${i.score.to_text()}|${i.count}")
+        }
+        return
+    }
     print_line("bloodfold score ${d.score().to_text()}")
     print_line("easy score ${bloodfold.examples.employees.easy_score(d.sol).to_text()}")
 }

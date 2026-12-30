@@ -62,6 +62,22 @@ public class EmployeeBench {
 
     record EmpDay(int emp, int day) {}
 
+    static final String[] NAMES = {
+        "Missing required skill", "Overlapping shifts", "At least 10 hours between shifts",
+        "One shift per day", "Unavailable employee", "Unassigned shift", "Desired day",
+        "Undesired day", "Long consecutive runs", "More than three working days", "Balance shifts",
+    };
+
+    /** The constraints, keeping only the one named {@code name}. */
+    public static class Only implements ConstraintProvider {
+        static String name;
+        @Override
+        public Constraint[] defineConstraints(ConstraintFactory f) {
+            return java.util.Arrays.stream(new Constraints().defineConstraints(f))
+                    .filter(c -> c.getConstraintRef().id().equals(name)).toArray(Constraint[]::new);
+        }
+    }
+
     public static class Constraints implements ConstraintProvider {
         @Override
         public Constraint[] defineConstraints(ConstraintFactory f) {
@@ -169,7 +185,7 @@ public class EmployeeBench {
         Roster problem = generate(ne, nd, seed);
         System.out.println("skills checksum " + problem.employees.stream().mapToInt(Employee::skills).sum()
                 + ", shift skill checksum " + problem.shifts.stream().mapToInt(s -> s.skill).sum());
-        if (args.length > 1 && args[1].equals("score")) {
+        if (args.length > 1 && (args[1].equals("score") || args[1].equals("explain"))) {
             // Score an assignment read from stdin ("S shift employee" lines, -1 unassigned).
             var in = new java.util.Scanner(System.in);
             while (in.hasNextLine()) {
@@ -180,6 +196,20 @@ public class EmployeeBench {
                 }
             }
             var sm = SolutionManager.create(SolverFactory.<Roster>create(config()));
+            if (args[1].equals("explain")) {
+                // Score analysis is an Enterprise feature in Timefold 2.x, so each constraint's
+                // total comes from scoring with a provider that keeps only that constraint.
+                System.out.println("score " + sm.update(problem));
+                for (String name : NAMES) {
+                    Only.name = name;
+                    var one = SolutionManager.create(SolverFactory.<Roster>create(new SolverConfig()
+                            .withSolutionClass(Roster.class).withEntityClasses(Shift.class)
+                            .withConstraintProviderClass(Only.class)));
+                    var total = one.update(problem);
+                    if (!total.equals(HardMediumSoftScore.ZERO)) System.out.println("T " + name + "|" + total);
+                }
+                return;
+            }
             System.out.println("timefold score " + sm.update(problem));
             return;
         }

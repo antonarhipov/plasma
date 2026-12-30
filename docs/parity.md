@@ -89,6 +89,13 @@ only when the model declares that scores only drop as variables get assigned
 bloodfold always pruned, which is unsound for employee scheduling: assigning a shift lifts the
 unassigned penalty.
 
+Score explanation: Timefold 2.x CE refuses `SolutionManager.analyze()` ("A commercial feature
+'Score analysis' was requested"), so constraint analysis and indictments are now Enterprise
+features there, and bloodfold's `matches`, `indictments` and `summary` go beyond CE 2.x. What
+CE can still show is each constraint's total: the Java bench scores with a provider that keeps
+one constraint at a time (bench `explain` reads an assignment from stdin). On five random
+employee assignments, every constraint's total equals bloodfold's.
+
 ## Different by design
 
 - Objects are indices, not Java objects; facts live in a user type `S`, variable values in
