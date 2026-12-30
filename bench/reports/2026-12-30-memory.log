@@ -1,0 +1,31 @@
+# 2026-12-30 13:09, Apple M3 Max, 36 GB RAM, openjdk version "25.0.1" 2025-10-21 LTS, blood 0.0.25 (store vintage #e480e909)
+# load before: 8.43 14.38 14.45
+# plasma binaries: employees 798 KB  school 717 KB  vrp 750 KB  
+# timefold classpath: 8084 KB of jars, plus the JDK
+## school
+plasma: 0hard/-892soft | RSS 9.6 MB
+timefold Xmx 16m: 0hard/-892soft | RSS 353.4 MB | GCs 2592 | pauses 4678 ms | max after GC 13 MB
+timefold Xmx 32m: 0hard/-892soft | RSS 318.8 MB | GCs 495 | pauses 877 ms | max after GC 9 MB
+timefold Xmx 64m: 0hard/-892soft | RSS 337.7 MB | GCs 236 | pauses 438 ms | max after GC 9 MB
+timefold Xmx 128m: 0hard/-892soft | RSS 371.7 MB | GCs 120 | pauses 195 ms | max after GC 7 MB
+timefold Xmx default: 0hard/-892soft | RSS 558.3 MB | GCs 27 | pauses 86 ms | max after GC 6 MB
+## employees
+plasma: 0hard/0medium/-67soft | RSS 3.9 MB
+timefold Xmx 16m: 0hard/0medium/-67soft | RSS 306.7 MB | GCs 739 | pauses 912 ms | max after GC 15 MB
+timefold Xmx 32m: 0hard/0medium/-67soft | RSS 286.3 MB | GCs 250 | pauses 315 ms | max after GC 5 MB
+timefold Xmx 64m: 0hard/0medium/-67soft | RSS 292.5 MB | GCs 120 | pauses 187 ms | max after GC 5 MB
+timefold Xmx 128m: 0hard/0medium/-67soft | RSS 329.7 MB | GCs 60 | pauses 139 ms | max after GC 5 MB
+timefold Xmx default: 0hard/0medium/-67soft | RSS 582.7 MB | GCs 14 | pauses 64 ms | max after GC 5 MB
+## routing
+plasma: 0hard/-1934soft | RSS 2.4 MB
+timefold Xmx 16m: 0hard/-1934soft | RSS 280.9 MB | GCs 684 | pauses 493 ms | max after GC 5 MB
+timefold Xmx 32m: 0hard/-1934soft | RSS 255.7 MB | GCs 298 | pauses 245 ms | max after GC 4 MB
+timefold Xmx 64m: 0hard/-1934soft | RSS 257.9 MB | GCs 147 | pauses 171 ms | max after GC 4 MB
+timefold Xmx 128m: 0hard/-1934soft | RSS 274.9 MB | GCs 72 | pauses 123 ms | max after GC 5 MB
+timefold Xmx default: 0hard/-1934soft | RSS 554.7 MB | GCs 17 | pauses 68 ms | max after GC 5 MB
+## baselines
+java -version: 37.2 MB
+timefold loaded, scoring one solution (school): 129.6 MB
+plasma school 10000 steps: 10.5 MB
+plasma routing 3000 steps: 2.4 MB
+# load after: 8.52 11.01 12.91

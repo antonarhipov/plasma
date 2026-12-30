@@ -12,8 +12,10 @@ head-to-head runs against Timefold 2.9.0.
 
 Speed, on the same search as Timefold (both make the same moves and reach the same score), from
 the [latest report](bench/reports/2026-12-30-speed.md): even on school timetabling, 3.1x faster
-on employee scheduling, 1.38x slower on vehicle routing. Reports live in
-[bench/reports](bench/reports); `bench/compare.sh` produces a new one.
+on employee scheduling, 1.38x slower on vehicle routing. Memory, from the
+[memory report](bench/reports/2026-12-30-memory.md): 2.4 to 9.6 MB per solve against Timefold's
+256 to 319 MB at its smallest workable heap (about 560 MB at default settings). Reports live in
+[bench/reports](bench/reports); `bench/compare.sh` and `bench/memory.sh` produce new ones.
 
 ## A taste
 
