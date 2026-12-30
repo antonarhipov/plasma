@@ -311,7 +311,15 @@ pub fn Director.do_move<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: Move) -> M
                 for v in vars { d.write(v, e, UNASSIGNED) }
                 d.after(class, e)
             }
-            for e in ents { d.recreate_entity(class, e) }
+            // Timefold recreates with its default queued placer filtered to the ruined
+            // entities: entity order, most difficult first when the class declares a difficulty.
+            let keyed: Vec<(i64, i64)> = []
+            for e in ents {
+                let k = if d.model.classes[class.to_u64()].difficulty is .Some(f) { f(d.sol, e) } else { 0 }
+                keyed.push((0 - k, e))
+            }
+            keyed.sort()
+            for kv in keyed { d.recreate_entity(class, kv.1) }
             .Multi { moves: undo }
         },
     }
@@ -320,15 +328,11 @@ pub fn Director.do_move<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: Move) -> M
 /// Gives entity `e` its best combination of values (all its variables are unassigned).
 fn Director.recreate_entity<S, C: ScoreCalc<S>>(mut d: Director<S, C>, class: u32, e: i64) {
     // Timefold's queued entity placer: variables in name order, a nullable variable's values
-    // starting with unassigned.
+    // starting with unassigned, then weakest first when the variable declares a strength.
     let combos: Vec<Vec<Move>> = []
     combos.push([])
     for v in vars_by_name(d.model, class) {
-        let vals: Vec<i64> = []
-        if d.model.vars[v.to_u64()].nullable { vals.push(UNASSIGNED) }
-        for x in 0..d.model.value_count(v) {
-            if d.allowed(v, e, x.to_i64()) { vals.push(x.to_i64()) }
-        }
+        let vals = candidate_values(d, v, e, .WeakestFit)
         let next: Vec<Vec<Move>> = []
         for c in combos {
             for x in vals {

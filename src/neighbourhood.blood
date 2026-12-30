@@ -124,7 +124,7 @@ fn nth_permutation(n: u64, idx: u64) -> Vec<u64> {
 const SAMPLES: u64 = 100
 
 
-pub fn Neighbourhood.build<S, C>(d: Director<S, C>, mv: Movable, sels: Vec<Selector>, order: SelectionOrder, mut rng: std.rand.Rng) -> Neighbourhood {
+pub fn Neighbourhood.build<S, C>(d: Director<S, C>, mv: Movable, sels: Vec<Selector>, order: SelectionOrder, mut rng: JRandom) -> Neighbourhood {
     let blocks: Vec<Block> = []
     let pillars: Vec<Vec<i64>> = []
     for sel in sels {
@@ -247,7 +247,7 @@ pub fn Neighbourhood.empty() -> Neighbourhood {
 }
 
 /// The `k`-th move index of the walk; call it for k = 0, 1, 2, ... in order.
-pub fn Neighbourhood.index(mut n: Neighbourhood, k: u64, mut rng: std.rand.Rng) -> u64 {
+pub fn Neighbourhood.index(mut n: Neighbourhood, k: u64, mut rng: JRandom) -> u64 {
     if !n.shuffled { return k }
     // Swap slot k with a random slot in k..total and take what lands in k.
     let j = k + rng.below(n.total - k)
@@ -259,7 +259,7 @@ pub fn Neighbourhood.index(mut n: Neighbourhood, k: u64, mut rng: std.rand.Rng) 
 }
 
 /// The move at index `i`, or `.None` when that slot holds no doable move.
-pub fn Neighbourhood.at<S, C>(n: Neighbourhood, d: Director<S, C>, mv: Movable, i: u64, mut rng: std.rand.Rng) -> Option<Move> {
+pub fn Neighbourhood.at<S, C>(n: Neighbourhood, d: Director<S, C>, mv: Movable, i: u64, mut rng: JRandom) -> Option<Move> {
     let k = i
     for b in n.blocks {
         let size = b.n1 * b.n2 * b.n3

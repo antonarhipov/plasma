@@ -125,7 +125,7 @@ test "basic ruin and recreate keeps the score exact" (seed: u64) {
     let m = bloodfold.examples.school.model(f)
     let s = bloodfold.Sol.new(m, move f)
     let n = s.count(bloodfold.examples.school.LESSON)
-    let r = std.rand.seeded(seed)
+    let r = bloodfold.JRandom.new(seed.to_i64())
     for e in 0..n {
         s.assign(bloodfold.examples.school.V_TS, e.to_i64(), r.below(20).to_i64())
         s.assign(bloodfold.examples.school.V_ROOM, e.to_i64(), r.below(3).to_i64())

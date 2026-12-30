@@ -92,6 +92,24 @@ pub fn JRandom.next_long_below(mut r: JRandom, bound: u64) -> u64 {
 /// `nextDouble()`.
 pub fn JRandom.next_double(mut r: JRandom) -> f64 { (r.next_bits() >> 11).to_f64() * (1.0 / 9007199254740992.0) }
 
+/// A uniform draw in 0..n, as Java's `nextInt(n)` (or `nextLong(n)` past the int range).
+pub fn JRandom.below(mut r: JRandom, n: u64) -> u64 {
+    if n < INT_LIMIT { r.next_int_below(n) } else { r.next_long_below(n) }
+}
+
+/// `nextDouble()`.
+pub fn JRandom.unit(mut r: JRandom) -> f64 { r.next_double() }
+
+/// `Collections.shuffle(list, random)`.
+pub fn JRandom.shuffle<T>(mut r: JRandom, mut xs: Vec<T>) {
+    let i = xs.len()
+    while i > 1 {
+        let j = r.next_int_below(i)
+        xs.swap(i - 1, j)
+        i -= 1
+    }
+}
+
 /// Timefold's random source: a move stream and two streams split off it, re-split at every
 /// step, so a step's draws never shift the next step's.
 pub struct RandomSource {

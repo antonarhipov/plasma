@@ -56,7 +56,7 @@ test "a shuffled walk visits every move index exactly once" (seed: u64) {
     let s = bloodfold.Sol.new(m, Queens { n: 7 + seed })
     let d = bloodfold.Director.new(move m, move s, qcalc())
     let mv = bloodfold.Movable.of(d)
-    let r = std.rand.seeded(seed)
+    let r = bloodfold.JRandom.new((seed).to_i64())
     let nb = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector.change(), bloodfold.Selector.swap()], .Shuffled, mut r)
     let n = 7 + seed
     assert nb.total == n * n + n * n
@@ -88,7 +88,7 @@ test "probabilistic selection follows the selection weights" {
     for e in 0..8 { s.assign(0, e.to_i64(), 0) }
     let d = bloodfold.Director.new(move m, move s, qcalc())
     let mv = bloodfold.Movable.of(d)
-    let r = std.rand.seeded(1)
+    let r = bloodfold.JRandom.new(1)
     let sel = bloodfold.Selector { kind: .Change, probabilistic: true }
     let picked: u64 = 0
     for _ in 0..50 {
@@ -104,7 +104,7 @@ test "a large shuffled walk visits every move index exactly once" {
     let s = bloodfold.Sol.new(m, Queens { n: 200 })
     let d = bloodfold.Director.new(move m, move s, qcalc())
     let mv = bloodfold.Movable.of(d)
-    let r = std.rand.seeded(3)
+    let r = bloodfold.JRandom.new(3)
     let nb = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector.change(), bloodfold.Selector.swap()], .Shuffled, mut r)
     assert nb.total == 80000
     let seen = Vec.filled<bool>(nb.total, false)
@@ -122,7 +122,7 @@ test "a shuffled walk is uniform over first positions" {
     let s = bloodfold.Sol.new(m, Queens { n: 4 })
     let d = bloodfold.Director.new(move m, move s, qcalc())
     let mv = bloodfold.Movable.of(d)
-    let r = std.rand.seeded(11)
+    let r = bloodfold.JRandom.new(11)
     let firsts = Vec.filled<u64>(16, 0)
     for _ in 0..16000 {
         let nb = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector.change()], .Shuffled, mut r)
@@ -143,7 +143,7 @@ test "whole-pillar moves are enumerated in pillar order" {
     for e in 0..6 { s.assign(0, e.to_i64(), rows[e]) }
     let d = bloodfold.Director.new(move m, move s, qcalc())
     let mv = bloodfold.Movable.of(d)
-    let r = std.rand.seeded(0)
+    let r = bloodfold.JRandom.new(0)
     let pc = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector { kind: .PillarChange, sub_pillars: false }], .Original, mut r)
     // Three pillars times six rows, less each pillar's own row.
     let moves: Vec<bloodfold.Move> = []

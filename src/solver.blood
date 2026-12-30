@@ -128,8 +128,8 @@ pub struct Run<S> {
     best: Score,
     best_vars: Vec<Vec<i64>>,
     best_lists: Vec<Vec<Vec<i64>>>,
-    rng: std.rand.Rng,
-    /// Timefold's seeded streams: tie breaks and simulated annealing draw from its acceptor stream.
+    /// Timefold's seeded streams: moves draw from its move stream, tie breaks and simulated
+    /// annealing from its acceptor stream.
     rs: RandomSource,
     env: EnvMode,
     corruptions: u64,
@@ -259,7 +259,6 @@ fn run_solver<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move c
         best: start,
         best_vars: d.sol.vars.clone(),
         best_lists: d.sol.lists.clone(),
-        rng: std.rand.seeded(cfg.seed),
         rs: RandomSource.seeded(cfg.seed.to_i64()),
         env: cfg.env,
         corruptions: 0,
@@ -640,20 +639,34 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
         let finalists: Vec<Move> = []
         let accepted: u64 = 0
         let selected: u64 = 0
-        let nb = if ordered { Neighbourhood.build(d, mv, sels, ls.order, mut r.rng) } else { Neighbourhood.empty() }
+        let nb = if ordered { Neighbourhood.build(d, mv, sels, ls.order, mut r.rs.moves) } else { Neighbourhood.empty() }
+        // Timefold's random union: each child iterator holds its next doable move, drawn when
+        // the step's iterator is made and again as soon as that move is taken.
+        let union = !ordered && sels.len() > 1
+        let upcoming: Vec<Option<Move>> = []
+        if union {
+            for sel in sels { upcoming.push(sel.random_move(d, mv, mut r.rs.moves)) }
+        }
         let cap = if ordered { nb.total } else { max_selected }
         while accepted < limit && selected < cap {
             selected += 1
             let next: Option<Move> = if ordered {
                 {
-                    let i = nb.index(selected - 1, mut r.rng)
-                    nb.at(d, mv, i, mut r.rng)
+                    let i = nb.index(selected - 1, mut r.rs.moves)
+                    nb.at(d, mv, i, mut r.rs.moves)
                 }
             } else {
-                let sel = pick_selector(sels, mut r.rng)
-                sel.random_move(d, mv, mut r.rng)
+                if union {
+                    let k = pick_index(sels, mut r.rs.moves)
+                    let taken = upcoming[k].clone()
+                    upcoming[k] = sels[k].random_move(d, mv, mut r.rs.moves)
+                    taken
+                } else {
+                    sels[0].random_move(d, mv, mut r.rs.moves)
+                }
             }
             let .Some(m) = next else { continue }
+            if !d.is_doable(m) { continue }
             let undo = d.do_move(m)
             let s = d.score()
             r.p.moves += 1

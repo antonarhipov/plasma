@@ -122,6 +122,12 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                 term: if unimproved > 0 { bloodfold.Termination { unimproved_steps: unimproved } } else { bloodfold.Termination { steps: ls_steps } },
             }),
         ]
+    } else if ch_arg == "ls" {
+        // Timefold's default local search (late acceptance, random change and swap), step limited.
+        [
+            .Construction(bloodfold.Construction {}),
+            .LocalSearch(bloodfold.LocalSearch { term: bloodfold.Termination { steps: ls_steps } }),
+        ]
     } else if rr {
         // Ruin and recreate only (Timefold defaults: 5 to 20 shifts), late acceptance.
         [

@@ -68,7 +68,7 @@ test "inverse relation and its shadow follow every move" (seed: u64) {
     let f = shop(seed)
     let m = shop_model(f)
     let s = bloodfold.Sol.new(m, move f)
-    let r = std.rand.seeded(seed + 100)
+    let r = bloodfold.JRandom.new((seed + 100).to_i64())
     for e in 0..20 { s.assign(V_MACHINE, e.to_i64(), r.below(4).to_i64()) }
     let d = bloodfold.Director.new(move m, move s, shop_network())
     assert d.score().without_init() == shop_easy(d.sol)
