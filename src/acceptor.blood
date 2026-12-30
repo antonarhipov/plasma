@@ -78,6 +78,12 @@ fn list_hash(m: ListMove) -> i64 {
         .SubChange { lv, fe, fi, len, te, ti, rev } => mix(mix(mix(mix(mix(13, fe), fi.to_i64()), len.to_i64()), te), ti.to_i64()),
         .SubSwap { lv, e1, i1, l1, e2, i2, l2, rev } => mix(mix(mix(mix(mix(14, e1), i1.to_i64()), l1.to_i64()), e2), i2.to_i64()),
         .TwoOpt { lv, e, i, j } => mix(mix(mix(15, e), i.to_i64()), j.to_i64()),
+        .KOpt { lv, e, cuts, order, rev } => {
+            let h = mix(mix(19, e), rev.to_i64())
+            for c in cuts { h = mix(h, c.to_i64()) }
+            for o in order { h = mix(h, o.to_i64()) }
+            h
+        },
         .Assign { lv, v, te, ti } => mix(mix(mix(16, v), te), ti.to_i64()),
         .Unassign { lv, e, i } => mix(mix(17, e), i.to_i64()),
         .RuinRecreate { lv, values } => {
@@ -122,6 +128,9 @@ fn list_keys<S, C>(d: Director<S, C>, m: ListMove, mut ents: Vec<i64>, mut vals:
         },
         .TwoOpt { lv, e, i, j } => {
             vals.push(val_key(1000000 + lv, list_at(d, lv, e, i)))
+        },
+        .KOpt { lv, e, cuts, order, rev } => {
+            for c in cuts { vals.push(val_key(1000000 + lv, list_at(d, lv, e, c))) }
         },
         .Assign { lv, v, te, ti } => { vals.push(val_key(1000000 + lv, v)) },
         .Unassign { lv, e, i } => { vals.push(val_key(1000000 + lv, list_at(d, lv, e, i))) },

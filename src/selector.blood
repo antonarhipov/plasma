@@ -3,7 +3,7 @@ namespace bloodfold
 @derive(Copy, std.Eq, std.Show)
 pub enum SelectorKind {
     Change, Swap, PillarChange, PillarSwap, BasicRuinRecreate,
-    ListChange, ListSwap, SubListChange, SubListSwap, TwoOpt, RuinRecreate,
+    ListChange, ListSwap, SubListChange, SubListSwap, TwoOpt, KOpt, RuinRecreate,
 }
 
 /// One move selector of a local search phase, picked at random in proportion to `weight`.
@@ -20,6 +20,8 @@ pub struct Selector {
     list: i64 = -1,
     /// Upper bound on sublist length (0: no bound).
     max_sub: u64 = 0,
+    /// Cut points of a k-opt move.
+    k: u64 = 3,
     /// How many values a ruin-and-recreate move takes out (0: up to 5, at random).
     ruin: u64 = 0,
 }
@@ -33,6 +35,7 @@ pub fn Selector.list_swap() -> Selector { Selector { kind: .ListSwap } }
 pub fn Selector.sublist_change() -> Selector { Selector { kind: .SubListChange } }
 pub fn Selector.sublist_swap() -> Selector { Selector { kind: .SubListSwap } }
 pub fn Selector.two_opt() -> Selector { Selector { kind: .TwoOpt } }
+pub fn Selector.k_opt(k: u64) -> Selector { Selector { kind: .KOpt, k } }
 pub fn Selector.ruin_recreate() -> Selector { Selector { kind: .RuinRecreate } }
 pub fn Selector.basic_ruin_recreate() -> Selector { Selector { kind: .BasicRuinRecreate } }
 
@@ -50,6 +53,7 @@ pub fn default_selectors<S>(m: Model<S>) -> Vec<Selector> {
         out.push(Selector.sublist_change())
         out.push(Selector.sublist_swap())
         out.push(Selector.two_opt())
+        out.push(Selector.k_opt(3))
     }
     out
 }
@@ -221,6 +225,31 @@ fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: std.r
             let i = rng.below(n - 1)
             let j = i + 2 + rng.below(n - i - 1)
             .TwoOpt { lv, e, i, j: std.num.min(j, n) }
+        },
+        .KOpt => {
+            let e = rand_elem(owners, mut rng)
+            let n = d.sol.lists[li][e.to_u64()].len()
+            let k = std.num.max(sel.k, 2)
+            if n + 1 < k { return .None }
+            // k distinct cut points in 0..=n, sorted.
+            let cuts: Vec<u64> = []
+            for _ in 0..(k * 4) {
+                if cuts.len() >= k { break }
+                let c = rng.below(n + 1)
+                if !cuts.contains(c) { cuts.push(c) }
+            }
+            if cuts.len() < k { return .None }
+            cuts.sort()
+            let order: Vec<u64> = []
+            for i in 0..(k - 1) { order.push(i) }
+            // Fisher-Yates over the inner pieces.
+            let m = order.len()
+            for i in 0..m {
+                let j = i + rng.below(m - i)
+                order.swap(i, j)
+            }
+            let rev = rng.below(1 << (k - 1))
+            .KOpt { lv, e, cuts, order, rev }
         },
         _ => {
             let k = if sel.ruin > 0 { sel.ruin } else { 1 + rng.below(5) }

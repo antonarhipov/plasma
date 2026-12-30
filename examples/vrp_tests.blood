@@ -20,6 +20,7 @@ test "list network matches easy score through random list moves" (seed: u64) {
         bloodfold.Selector.list_change(), bloodfold.Selector.list_swap(),
         bloodfold.Selector.sublist_change(), bloodfold.Selector.sublist_swap(),
         bloodfold.Selector.two_opt(), bloodfold.Selector.ruin_recreate(),
+        bloodfold.Selector.k_opt(3), bloodfold.Selector.k_opt(4),
     ]
     let done: u64 = 0
     for k in 0..400 {
@@ -92,4 +93,25 @@ test "the returned routes are the best ones found" (seed: u64) {
             assert r.sol.index(lv, l[i]) == i.to_i64()
         }
     }
+}
+
+test "k-opt keeps every value and reorders pieces" {
+    let f = bloodfold.examples.vrp.generate(1, 8, 5)
+    let m = bloodfold.examples.vrp.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let lv = bloodfold.examples.vrp.L_VISITS
+    s.set_list(lv, 0, [0, 1, 2, 3, 4, 5, 6, 7])
+    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.vrp.constraints())
+    // Cuts at 2, 4, 6: pieces [2,3] and [4,5] swap places; the second one placed is reversed.
+    let x: bloodfold.Move = .List(.KOpt { lv, e: 0, cuts: [2, 4, 6], order: [1, 0], rev: 2 })
+    assert d.is_doable(x)
+    let undo = d.do_move(x)
+    let got = d.sol.list(lv, 0).to_vec()
+    assert got == [0, 1, 4, 5, 3, 2, 6, 7]
+    assert d.score().without_init() == bloodfold.examples.vrp.easy_score(d.sol)
+    let _ = d.do_move(undo)
+    assert d.sol.list(lv, 0).to_vec() == [0, 1, 2, 3, 4, 5, 6, 7]
+    // The identity is not doable.
+    let id: bloodfold.Move = .List(.KOpt { lv, e: 0, cuts: [2, 4, 6], order: [0, 1], rev: 0 })
+    assert !d.is_doable(id)
 }

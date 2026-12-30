@@ -15,6 +15,10 @@ pub enum ListMove {
     SubSwap { lv: u32, e1: i64, i1: u64, l1: u64, e2: i64, i2: u64, l2: u64, rev: bool },
     /// Reverse the elements `[i, j)` of entity `e`'s list (2-opt).
     TwoOpt { lv: u32, e: i64, i: u64, j: u64 },
+    /// k-opt within entity `e`'s list: cut it at the sorted indexes `cuts` (k of them), keep the
+    /// first and last pieces, and put the inner pieces in `order`; piece `order[i]` is reversed
+    /// when bit `i` of `rev` is set.
+    KOpt { lv: u32, e: i64, cuts: Vec<u64>, order: Vec<u64>, rev: u64 },
     /// Insert unassigned value `v` at (`te`, `ti`).
     Assign { lv: u32, v: i64, te: i64, ti: u64 },
     /// Take the element at (`e`, `i`) out of every list.
@@ -31,6 +35,7 @@ pub fn ListMove.to_text(m: ListMove) -> str {
         .SubChange { lv, fe, fi, len, te, ti, rev } => "sublist_change(l$lv $fe[$fi+$len] -> $te[$ti] rev=$rev)",
         .SubSwap { lv, e1, i1, l1, e2, i2, l2, rev } => "sublist_swap(l$lv $e1[$i1+$l1] <-> $e2[$i2+$l2] rev=$rev)",
         .TwoOpt { lv, e, i, j } => "two_opt(l$lv $e[$i..$j])",
+        .KOpt { lv, e, cuts, order, rev } => "k_opt(l$lv $e k=${cuts.len()})",
         .Assign { lv, v, te, ti } => "list_assign(l$lv v$v -> $te[$ti])",
         .Unassign { lv, e, i } => "list_unassign(l$lv $e[$i])",
         .RuinRecreate { lv, values } => "ruin_recreate(l$lv ${values.len()} values)",
@@ -144,6 +149,26 @@ fn Director.realize_list<S, C>(d: Director<S, C>, m: ListMove) -> Option<(u32, V
             out.append_copy(slice_vec(a, j, a.len()))
             .Some((lv, [e], [out]))
         },
+        .KOpt { lv, e, cuts, order, rev } => {
+            let a = d.sol.lists[lv.to_u64()][e.to_u64()].clone()
+            let k = cuts.len()
+            if k < 2 || order.len() != k - 1 { return .None }
+            for i in 0..k {
+                if cuts[i] > a.len() { return .None }
+                if i > 0 && cuts[i] <= cuts[i - 1] { return .None }
+            }
+            let out = slice_vec(a, 0, cuts[0])
+            for i in 0..order.len() {
+                let p = order[i]
+                if p >= k - 1 { return .None }
+                let piece = slice_vec(a, cuts[p], cuts[p + 1])
+                if (rev >> i) & 1 == 1 { piece = reversed(move piece) }
+                out.append_copy(piece)
+            }
+            out.append_copy(slice_vec(a, cuts[k - 1], a.len()))
+            if out.len() != a.len() { return .None }
+            .Some((lv, [e], [out]))
+        },
         .Assign { lv, v, te, ti } => {
             if d.sol.owner[lv.to_u64()][v.to_u64()] != UNASSIGNED { return .None }
             let b = d.sol.lists[lv.to_u64()][te.to_u64()].clone()
@@ -189,6 +214,11 @@ pub fn Director.list_doable<S, C>(d: Director<S, C>, m: ListMove) -> bool {
         },
         .TwoOpt { lv, e, i, j } => {
             j >= i + 2 && d.list_slot_free(lv, e, i) && d.realize_list(m).is_some()
+        },
+        .KOpt { lv, e, cuts, order, rev } => {
+            if cuts.is_empty() || !d.list_slot_free(lv, e, cuts[0]) { return false }
+            let .Some(r) = d.realize_list(m) else { return false }
+            r.2[0] != d.sol.lists[lv.to_u64()][e.to_u64()]
         },
         .Assign { lv, v, te, ti } => d.list_slot_free(lv, te, ti) && d.realize_list(m).is_some(),
         .Unassign { lv, e, i } => {
