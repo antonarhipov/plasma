@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo/plasma.svg" width="160" alt="Plasma logo: a circle with a dot and a forked line rising from it"></p>
+<p align="center"><img src="docs/logo/plasma.svg" width="160" alt="Plasma logo: a core with five parallel tilted rings inside a circle"></p>
 
 # Plasma
 

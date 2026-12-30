@@ -1,0 +1,11 @@
+<!-- Plasma, small sizes (32 px and below): the same mark with three rings. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><title>Plasma</title>
+<defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect width="512" height="512" fill="#fff"/><circle cx="256" cy="256" r="80" fill="#000"/></mask></defs>
+<circle cx="256" cy="256" r="232" fill="none" stroke="#c03cdc" stroke-width="22"/>
+<g transform="rotate(-30 256 256)" fill="none" stroke="#c03cdc" stroke-width="22" stroke-linecap="round">
+<path d="M106.9,138.2 A149.1,44.7 0 0 1 405.1,138.2 M66.0,256.0 A190.0,57.0 0 0 1 446.0,256.0 M106.9,373.8 A149.1,44.7 0 0 1 405.1,373.8" mask="url(#m)"/>
+</g>
+<circle cx="256" cy="256" r="58" fill="#c03cdc"/>
+<g transform="rotate(-30 256 256)" fill="none" stroke="#c03cdc" stroke-width="22" stroke-linecap="round">
+<path d="M106.9,138.2 A149.1,44.7 0 0 0 405.1,138.2 M66.0,256.0 A190.0,57.0 0 0 0 446.0,256.0 M106.9,373.8 A149.1,44.7 0 0 0 405.1,373.8"/>
+</g></svg>

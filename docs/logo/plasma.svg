@@ -1,9 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<title>Plasma</title>
-<!-- A circle; a dot below the middle; a line straight up that splits into a V touching the circle. -->
-<g fill="none" stroke="#c03cdc" stroke-width="32" stroke-linecap="round" stroke-linejoin="round">
-<circle cx="256" cy="256" r="216"/>
-<path d="M256 330 V210 L103.3 103.3 M256 210 L408.7 103.3"/>
+<!-- Plasma: a core, five parallel rings like the latitudes of a ball seen at a tilt, and the glass around them. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><title>Plasma</title>
+<defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect width="512" height="512" fill="#fff"/><circle cx="256" cy="256" r="76" fill="#000"/></mask></defs>
+<circle cx="256" cy="256" r="232" fill="none" stroke="#c03cdc" stroke-width="18"/>
+<g transform="rotate(-30 256 256)" fill="none" stroke="#c03cdc" stroke-width="18" stroke-linecap="round">
+<path d="M130.3,113.5 A125.7,37.7 0 0 1 381.7,113.5 M79.9,184.8 A176.1,52.8 0 0 1 432.1,184.8 M66.0,256.0 A190.0,57.0 0 0 1 446.0,256.0 M79.9,327.2 A176.1,52.8 0 0 1 432.1,327.2 M130.3,398.5 A125.7,37.7 0 0 1 381.7,398.5" mask="url(#m)"/>
 </g>
-<circle cx="256" cy="340" r="60" fill="#c03cdc"/>
-</svg>
+<circle cx="256" cy="256" r="58" fill="#c03cdc"/>
+<g transform="rotate(-30 256 256)" fill="none" stroke="#c03cdc" stroke-width="18" stroke-linecap="round">
+<path d="M130.3,113.5 A125.7,37.7 0 0 0 381.7,113.5 M79.9,184.8 A176.1,52.8 0 0 0 432.1,184.8 M66.0,256.0 A190.0,57.0 0 0 0 446.0,256.0 M79.9,327.2 A176.1,52.8 0 0 0 432.1,327.2 M130.3,398.5 A125.7,37.7 0 0 0 381.7,398.5"/>
+</g></svg>
