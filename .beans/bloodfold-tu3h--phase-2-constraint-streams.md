@@ -1,10 +1,11 @@
 ---
 # bloodfold-tu3h
 title: 'Phase 2: Constraint Streams'
-status: todo
+status: in-progress
 type: epic
+priority: normal
 created_at: 2026-12-30T00:31:07Z
-updated_at: 2026-12-30T00:31:07Z
+updated_at: 2026-12-30T01:02:36Z
 parent: bloodfold-dsmh
 blocked_by:
     - bloodfold-9zmy

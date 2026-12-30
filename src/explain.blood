@@ -1,0 +1,125 @@
+namespace bloodfold
+
+/// One constraint match: the tuple that matched and what it did to the score.
+@derive(Copy)
+pub struct Match { constraint: u32, tuple: Tuple, impact: Score, match_weight: i64 }
+
+/// The score impact of one entity or fact across all matches it takes part in.
+@derive(Copy)
+pub struct Indictment { class: u32, e: i64, score: Score, count: i64 }
+
+pub fn Network.constraint_id<S>(n: Network<S>, name: str) -> Option<u32> {
+    for i in 0..n.cons.len() {
+        if n.cons[i].name == name { return .Some(i.to_u32()) }
+    }
+    .None
+}
+
+/// The live matches of constraint `cid` (its justifications).
+pub fn Network.matches<S>(n: Network<S>, cid: u32) -> Vec<Match> {
+    let out: Vec<Match> = []
+    let sink = n.cons[cid.to_u64()].sink.to_u64()
+    for e in n.nodes[sink].st.ents {
+        if !e.live { continue }
+        out.push(Match { constraint: cid, tuple: n.recs[e.rec.to_u64()].t, impact: e.impact, match_weight: e.vals[0] })
+    }
+    out
+}
+
+/// All matches of all constraints.
+pub fn Network.all_matches<S>(n: Network<S>) -> Vec<Match> {
+    let out: Vec<Match> = []
+    for c in 0..n.cons.len() {
+        out.append_move(n.matches(c.to_u32()))
+    }
+    out
+}
+
+/// Per-object score impact (Timefold's indictments), worst first. A match counts once for every
+/// distinct object in its tuple; computed values (from `group_by`, `map`) are not objects.
+pub fn Network.indictments<S>(n: Network<S>) -> Vec<Indictment> {
+    let at: Map<(u32, i64), u64> = Map.new()
+    let out: Vec<Indictment> = []
+    for c in 0..n.cons.len() {
+        let sink = n.cons[c].sink.to_u64()
+        let cls = n.nodes[sink].cls
+        for m in n.matches(c.to_u32()) {
+            let seen: Vec<(u32, i64)> = []
+            for i in 0..m.tuple.len() {
+                if cls[i] < 0 { continue }
+                let key = (cls[i].to_u32(), m.tuple.e[i])
+                if seen.contains(key) { continue }
+                seen.push(key)
+                if at.lookup(key) is .Some(k) {
+                    out[k].score = out[k].score.add(m.impact)
+                    out[k].count += 1
+                } else {
+                    at.insert(key, out.len())
+                    out.push(Indictment { class: key.0, e: key.1, score: m.impact, count: 1 })
+                }
+            }
+        }
+    }
+    out.sort_by { (a: Indictment, b: Indictment) -> Ordering => a.score.cmp_scores(b.score) }
+    out
+}
+
+fn tuple_text(t: Tuple) -> str {
+    let s = "["
+    for i in 0..t.len() {
+        if i > 0 { s.push(", ") }
+        s.push_i64(t.e[i])
+    }
+    s.push("]")
+    s
+}
+
+/// A readable explanation of the score, like Timefold's `ScoreExplanation.getSummary()`:
+/// per constraint its total and up to `top` matches.
+pub fn Network.summary<S>(n: Network<S>, top: u64) -> str {
+    let out = "Explanation of score (${n.score.to_text()}):\n    Constraint matches:\n"
+    for c in 0..n.cons.len() {
+        let ci = n.cons[c]
+        if ci.count == 0 { continue }
+        out.push("        ${ci.total.to_text()}: constraint (${ci.name}) has ${ci.count} matches:\n")
+        let ms = n.matches(c.to_u32())
+        for i in 0..std.num.min(top, ms.len()) {
+            out.push("            ${ms[i].impact.to_text()}: justified with ${tuple_text(ms[i].tuple)}\n")
+        }
+        if ms.len() > top { out.push("            ...\n") }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// Constraint verification (Timefold's ConstraintVerifier)
+
+/// What one constraint did to a solution.
+@derive(Copy, std.Show)
+pub struct Verdict { matches: i64, match_weight: i64, sign: i64, found: bool }
+
+/// Scores `sol` with a freshly built network and reports on the named constraint.
+pub fn verify_constraint<S>(m: Model<S>, build: fn() -> Network<S>, name: str, sol: Sol<S>) -> Verdict {
+    let n = build()
+    let s2 = sol
+    n.reset(m, s2)
+    let .Some(cid) = n.constraint_id(name) else {
+        return Verdict { matches: 0, match_weight: 0, sign: 0, found: false }
+    }
+    let c = n.cons[cid.to_u64()]
+    Verdict { matches: c.count, match_weight: c.match_sum, sign: c.sign, found: true }
+}
+
+/// The constraint is a penalty and its match weights add up to `expected` (Timefold's
+/// `penalizesBy`). `expected == 0` also accepts a constraint without matches.
+pub fn Verdict.penalizes_by(v: Verdict, expected: i64) -> bool {
+    v.found && (v.match_weight == expected) && (expected == 0 || v.sign < 0)
+}
+
+/// The constraint is a reward and its match weights add up to `expected`.
+pub fn Verdict.rewards_with(v: Verdict, expected: i64) -> bool {
+    v.found && (v.match_weight == expected) && (expected == 0 || v.sign > 0)
+}
+
+/// The constraint matched exactly `times` tuples.
+pub fn Verdict.matches_times(v: Verdict, times: i64) -> bool { v.found && v.matches == times }

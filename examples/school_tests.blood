@@ -61,3 +61,61 @@ test "full assert on the streams network" {
     let r = bloodfold.solve(move m, move s, bloodfold.examples.school.constraints(), cfg)
     assert r.stats.corruptions == 0
 }
+
+fn tiny() -> bloodfold.Sol<bloodfold.examples.school.School> {
+    let f = bloodfold.examples.school.generate(1, 3, 2, 3, 3, 3, 1)
+    // Lessons 0 and 1 share teacher 0; lesson 2 has teacher 1.
+    f.teacher = [0, 0, 1]
+    f.group = [0, 1, 2]
+    f.subject = [0, 1, 2]
+    let m = bloodfold.examples.school.model(f)
+    bloodfold.Sol.new(m, move f)
+}
+
+test "constraint verifier" {
+    let f0 = bloodfold.examples.school.generate(1, 3, 2, 3, 3, 3, 1)
+    let m = bloodfold.examples.school.model(f0)
+    let s = tiny()
+    let ts = bloodfold.examples.school.V_TS
+    let room = bloodfold.examples.school.V_ROOM
+    // All three in timeslot 0: lessons 0 and 2 share room 0.
+    s.assign(ts, 0, 0)
+    s.assign(room, 0, 0)
+    s.assign(ts, 1, 0)
+    s.assign(room, 1, 1)
+    s.assign(ts, 2, 0)
+    s.assign(room, 2, 0)
+    let build: fn() -> bloodfold.Network<bloodfold.examples.school.School> = bloodfold.examples.school.constraints
+    assert bloodfold.verify_constraint(m, build, "Room conflict", s).penalizes_by(1)
+    assert bloodfold.verify_constraint(m, build, "Teacher conflict", s).penalizes_by(1)
+    assert bloodfold.verify_constraint(m, build, "Student group conflict", s).penalizes_by(0)
+    assert bloodfold.verify_constraint(m, build, "Teacher room stability", s).penalizes_by(1)
+    // Lesson 1 right after lesson 0 (same teacher, same day): one reward.
+    s.assign(ts, 1, 1)
+    assert bloodfold.verify_constraint(m, build, "Teacher time efficiency", s).rewards_with(1)
+    assert bloodfold.verify_constraint(m, build, "Teacher conflict", s).penalizes_by(0)
+    assert !bloodfold.verify_constraint(m, build, "No such constraint", s).found
+}
+
+test "explanation and indictments" {
+    let f0 = bloodfold.examples.school.generate(1, 3, 2, 3, 3, 3, 1)
+    let m = bloodfold.examples.school.model(f0)
+    let s = tiny()
+    for e in 0..3 {
+        s.assign(bloodfold.examples.school.V_TS, e.to_i64(), 0)
+        s.assign(bloodfold.examples.school.V_ROOM, e.to_i64(), 0)
+    }
+    let n = bloodfold.examples.school.constraints()
+    let d = bloodfold.Director.new(move m, move s, move n)
+    let _ = d.score()
+    let rc = d.calc.constraint_id("Room conflict") ?? 0
+    assert d.calc.matches(rc).len() == 3
+    let text = d.calc.summary(5)
+    assert text.contains("constraint (Room conflict) has 3 matches")
+    assert text.contains("justified with [0, 1]")
+    let ind = d.calc.indictments()
+    // Lessons 0 and 1 share a teacher too, so they are the most indicted.
+    assert ind[0].class == bloodfold.examples.school.LESSON
+    assert ind[0].e == 0 || ind[0].e == 1
+    assert ind[0].score.hard() == -3
+}
