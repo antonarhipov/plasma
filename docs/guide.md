@@ -7,7 +7,7 @@ carry over (see [Coming from Timefold](#coming-from-timefold)).
 
 This guide goes from installing Plasma to a working solver, then through each part in more
 depth. The [API reference](api.md) lists every public function and type. If you are an AI
-agent, [`llms.txt`](../llms.txt) is the index, and [`skills/plasma`](../skills/plasma/SKILL.md)
+agent, [`llms.txt`](https://github.com/antonarhipov/plasma/blob/main/llms.txt) is the index, and [`skills/plasma`](https://github.com/antonarhipov/plasma/blob/main/skills/plasma/SKILL.md)
 is a skill to load before writing code that uses Plasma.
 
 Contents:
@@ -55,7 +55,7 @@ deps: [Dep { name: "plasma", source: .Git { url: "https://github.com/antonarhipo
 file system, network, clock, environment or other processes, and Blood's checker holds it to
 that.
 
-To start from a working project instead, copy [`templates/quickstart`](../templates/quickstart):
+To start from a working project instead, copy [`templates/quickstart`](https://github.com/antonarhipov/plasma/tree/main/templates/quickstart):
 it is the timetable from the next section, with its tests.
 
 ## Your first solver
@@ -219,7 +219,7 @@ values with `s.val(var, entity)`; an unassigned variable reads as `plasma.UNASSI
 `s.count(class)` is the number of objects in a class. Before solving, `s.assign(var, e, value)`
 sets a starting value and `s.pin(class, e, true)` stops the solver from changing an entity.
 
-The [timetable example](../examples/timetable.blood) pins every class's Monday tutor period this
+The [timetable example](https://github.com/antonarhipov/plasma/blob/main/examples/timetable.blood) pins every class's Monday tutor period this
 way.
 
 ### Variables
@@ -249,7 +249,7 @@ Shadow variables are derived values that the solver keeps up to date as variable
 | `m.inverse_shadow(name, var, compute)` | on a value, from the entities that point at it |
 
 `compute(sol, index)` returns the new value; read it with `s.shadow(id, index)`. In the
-[routing example](../examples/vrp.blood), `arrival` is a list shadow: a visit's arrival time
+[routing example](https://github.com/antonarhipov/plasma/blob/main/examples/vrp.blood), `arrival` is a list shadow: a visit's arrival time
 depends on the previous visit's (`s.prev(lv, v)`), so a change early in a route updates every
 visit after it.
 
@@ -436,7 +436,7 @@ It only works for tiny problems.
 
 Start with the defaults, measure, then change one thing at a time. The default late acceptance
 works well when most moves change the score. It can stall when many moves tie: in the
-[timetable example](../examples/timetable.blood) it ended around -140soft, while simulated
+[timetable example](https://github.com/antonarhipov/plasma/blob/main/examples/timetable.blood) it ended around -140soft, while simulated
 annealing starting at one soft point got to about -20soft in the same 20 seconds. Tabu search
 with `accepted_count_limit: 1000` evaluates many moves per step and suits small, tight problems.
 `plasma.benchmark` runs several configurations on the same problems and reports them side by

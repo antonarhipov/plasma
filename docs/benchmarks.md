@@ -36,7 +36,7 @@ What it says:
   Plasma 2.3 to 2.9 s; Timefold's JIT and GC threads compete with the other work.
 
 The latest full run, with its raw log, is in
-[bench/reports/2026-12-30-speed.md](../bench/reports/2026-12-30-speed.md); `bench/compare.sh`
+[bench/reports/2026-12-30-speed.md](https://github.com/antonarhipov/plasma/blob/main/bench/reports/2026-12-30-speed.md); `bench/compare.sh`
 repeats all of it. Single runs by hand (`bench/java` built as below):
 
 ```

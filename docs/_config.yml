@@ -1,0 +1,8 @@
+title: Plasma
+description: A constraint solver for Blood. Timetables, rosters and routes.
+markdown: kramdown
+kramdown:
+  input: GFM
+exclude:
+  - gen_api.py
+  - phase0-findings.md

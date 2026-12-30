@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plasma: a constraint solver for Blood</title>
+<meta name="description" content="Plasma is a constraint solver library for the Blood language. It turns lessons, shifts and deliveries into a plan that works.">
+<meta property="og:title" content="Plasma: a constraint solver for Blood">
+<meta property="og:description" content="Timetables, rosters and routes, solved in a 0.8 MB native binary.">
+<meta property="og:image" content="https://antonarhipov.github.io/plasma/logo/plasma-512.png">
+<link rel="icon" href="logo/plasma-small.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@800&family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<div class="wrap">
+<header class="nav">
+<a class="brand" href="./"><img src="logo/plasma.svg" alt="">plasma</a>
+<nav class="nav-links" aria-label="Main">
+<a href="guide.html">Guide</a>
+<a href="api.html">API</a>
+<a href="#docs">Docs</a>
+<a class="pill" href="https://github.com/antonarhipov/plasma">GitHub</a>
+</nav>
+</header>
+
+<main>
+<section class="hero">
+<h1>A constraint solver<br><span>for Blood.</span></h1>
+<p class="lede">Plasma turns lessons, shifts and deliveries into a plan that works: no clashes, and as few compromises as it can find.</p>
+
+<div class="stage" id="stage">
+<div class="pile" id="pile">
+<div class="caption">the mess</div>
+<div class="pile-action"><button class="btn-ghost" id="scramble" type="button">Throw the mess back in</button></div>
+</div>
+
+<div class="core">
+<svg class="globe" id="globe" viewBox="0 0 512 512" role="img" aria-label="The Plasma logo: a core with parallel rings inside a circle">
+<circle cx="256" cy="256" r="232" fill="#ffffff" stroke="#1c1030" stroke-width="10"/>
+<g class="rings" fill="none" stroke="#a020c0" stroke-width="12">
+<ellipse cx="256" cy="113" rx="126" ry="38"/><ellipse cx="256" cy="185" rx="176" ry="53"/><ellipse cx="256" cy="256" rx="190" ry="57"/><ellipse cx="256" cy="327" rx="176" ry="53"/><ellipse cx="256" cy="399" rx="126" ry="38"/>
+</g>
+<circle cx="256" cy="256" r="60" fill="#a020c0" stroke="#1c1030" stroke-width="10"/>
+</svg>
+<div class="get-label">GET IT</div>
+<div class="install">
+<code id="cmd">blood pkg add github:antonarhipov/plasma@v0.1.0 <span style="white-space: nowrap">--caps .Scheduler</span></code>
+<button type="button" id="copy" aria-label="Copy the install command">copy</button>
+</div>
+<p class="after-install">Then <code>blood pkg lock</code>. Needs Blood 0.0.25.</p>
+<div class="actions">
+<a class="btn" href="guide.html">Read the guide</a>
+<a class="plain" href="https://github.com/antonarhipov/plasma/tree/main/templates/quickstart">Copy the quickstart</a>
+</div>
+</div>
+
+<div class="week">
+<div class="caption">score: <span id="score" aria-live="polite">0hard/0soft</span></div>
+<div class="days"><div>Mon</div><div>Tue</div><div>Wed</div></div>
+<div class="slots" id="slots">
+<div class="slot"><div class="blk y">Maths</div></div>
+<div class="slot"><div class="blk b">Physics</div></div>
+<div class="slot"><div class="blk p">Art</div></div>
+<div class="slot"><div class="blk b">English</div></div>
+<div class="slot"><div class="blk y">Maths</div></div>
+<div class="slot"><div class="blk g">Biology</div></div>
+<div class="slot"><div class="blk g">Biology</div></div>
+<div class="slot"><div class="blk p">Art</div></div>
+<div class="slot free">free</div>
+</div>
+</div>
+</div>
+<p class="fineprint">The animation is an illustration. The real solver tries about 300,000 moves like these every second.</p>
+
+<div class="pills">
+<span>about 300,000 moves a second</span>
+<span>under 10 MB of memory</span>
+<span>0.8 MB binary</span>
+<span>docs for humans and agents</span>
+</div>
+<p class="fineprint">Measured on the school timetabling example (356 lessons) on one laptop core.</p>
+</section>
+
+<section class="band" id="uses">
+<div class="wrap" style="padding: 0">
+<h2>What it plans</h2>
+<p class="sub">Anything where things need a slot, and some slots are better than others.</p>
+<div class="cards">
+<div class="card"><span class="tag y"></span><h3>School timetables</h3><p>Lessons into rooms and periods. No teacher, room or class in two places at once, and no free periods in the middle of the day.</p></div>
+<div class="card"><span class="tag b"></span><h3>Shift rosters</h3><p>Shifts for people with the right skills, with rest between them, days off respected and the load shared fairly.</p></div>
+<div class="card"><span class="tag g"></span><h3>Delivery routes</h3><p>Visits in an order that fits each vehicle's capacity and every customer's time window, with less driving.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="how">
+<div class="wrap" style="padding: 0">
+<h2>How it works</h2>
+<p class="sub">You write the rules. Plasma does the searching.</p>
+<div class="how">
+<ol class="steps">
+<li><h3>Describe</h3><p>Say what a lesson, a room and a timeslot are, then write each rule as a constraint: hard ones that must hold, soft ones that should.</p></li>
+<li><h3>Solve</h3><p>Plasma builds a first plan, then improves it move by move until your time limit. Each move is scored incrementally, so only what changed is recomputed.</p></li>
+<li><h3>Explain</h3><p>Ask why a plan scores the way it does: which constraints it still breaks, and which lessons are to blame.</p></li>
+</ol>
+<pre><code><span class="c">// Two lessons in the same room at the same time: one hard point off.</span>
+<span class="k">fn</span> timeslot(s: plasma.Sol&lt;School&gt;, t: plasma.Tuple) -&gt; i64 {
+    s.val(V_TIMESLOT, t.a())
+}
+<span class="k">fn</span> room(s: plasma.Sol&lt;School&gt;, t: plasma.Tuple) -&gt; i64 {
+    s.val(V_ROOM, t.a())
+}
+
+<span class="k">pub fn</span> constraints() -&gt; plasma.Network&lt;School&gt; {
+    <span class="k">let</span> n = plasma.Network.new&lt;School&gt;(.HardSoft)
+    <span class="k">let</span> clash = n.for_each_unique_pair(LESSON, [
+        plasma.Joiner.equal(timeslot, timeslot),
+        plasma.Joiner.equal(room, room),
+    ])
+    <span class="k">let</span> hard = plasma.Score.hard_soft(1, 0)
+    <span class="k">let</span> _ = n.penalize(clash, <span class="s">"Room conflict"</span>, hard)
+    n
+}
+
+<span class="k">let</span> cfg = plasma.SolverConfig&lt;School&gt; {
+    term: plasma.Termination.spent_seconds(2),
+}
+<span class="k">let</span> r = plasma.solve(<span class="k">move</span> m, <span class="k">move</span> s, constraints(), cfg)
+<span class="c">// r.score.to_text() == "0hard/0soft"</span></code></pre>
+</div>
+</div>
+</section>
+
+<section class="band" id="docs">
+<div class="wrap" style="padding: 0">
+<h2>Docs</h2>
+<p class="sub">Written for people, and for the agents that write code with them.</p>
+<div class="cards">
+<a class="card" href="guide.html"><h3>Guide</h3><p>From install to a working solver, then modelling, constraints, solving, testing and troubleshooting.</p></a>
+<a class="card" href="api.html"><h3>API reference</h3><p>Every public function and type, generated from the source.</p></a>
+<a class="card" href="https://github.com/antonarhipov/plasma/tree/main/templates/quickstart"><h3>Quickstart</h3><p>A complete small project with tests: the timetable from the guide, ready to copy.</p></a>
+<a class="card" href="llms.txt"><h3>For agents</h3><p><code>llms.txt</code> is the index. It links a skill to load before writing Plasma code.</p></a>
+</div>
+</div>
+</section>
+
+<div class="credit"><strong>Standing on shoulders.</strong> Plasma follows the design of <a href="https://timefold.ai/">Timefold Solver</a> Community Edition and its predecessor OptaPlanner, and ports parts of Timefold's open-source code so that both make the same decisions from the same seed. It is an independent project, not affiliated with or endorsed by Timefold. If you work on the JVM, use Timefold.</div>
+</main>
+
+<footer>
+<span>Plasma is open source under Apache-2.0.</span>
+<span><a href="https://github.com/antonarhipov/plasma">GitHub</a> · <a href="https://blood-lang.org/">Blood</a> · <a href="parity.html">Parity with Timefold</a></span>
+</footer>
+</div>
+<script src="assets/hero.js"></script>
+</body>
+</html>

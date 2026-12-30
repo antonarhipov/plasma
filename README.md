@@ -9,6 +9,8 @@ like; Plasma searches for one. It reproduces the core of
 entities and variables, incremental Constraint Streams, construction heuristics, local search,
 exhaustive search and score explanation.
 
+Website: [antonarhipov.github.io/plasma](https://antonarhipov.github.io/plasma/).
+
 Status: early, pre-1.0, on a pre-alpha language (Blood 0.0.25).
 
 ## Install
