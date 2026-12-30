@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo/plasma.svg" width="160" alt="Plasma logo: a plasma globe whose filaments branch from a hot core to the glass"></p>
+<p align="center"><img src="docs/logo/plasma.svg" width="160" alt="Plasma logo: a circle with a dot and a forked line rising from it"></p>
 
 # Plasma
 
