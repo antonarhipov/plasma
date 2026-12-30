@@ -464,6 +464,35 @@ pub fn Selector.random_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable,
     }
 }
 
+/// Timefold's unfolding: a change selector with no variable becomes a union of one change
+/// selector per variable (entity classes in order, variables by name), a swap selector with no
+/// class one per entity class. Each leaf then draws nothing to pick its variable or class.
+pub fn Selector.unfold<S, C>(sel: Selector, d: Director<S, C>, mv: Movable) -> Vec<Selector> {
+    let out: Vec<Selector> = []
+    let by_var = sel.kind == .Change || sel.kind == .PillarChange
+    let by_class = sel.kind == .Swap || sel.kind == .PillarSwap
+    if by_var && sel.var < 0 {
+        for ci in 0..d.model.classes.len() {
+            if sel.class >= 0 && ci.to_i64() != sel.class { continue }
+            if mv.ents[ci].is_empty() { continue }
+            for v in vars_by_name(d.model, ci.to_u32()) {
+                let leaf = sel
+                leaf.var = v.to_i64()
+                out.push(leaf)
+            }
+        }
+    } else if by_class && sel.class < 0 {
+        for ci in 0..d.model.classes.len() {
+            if mv.ents[ci].len() < 2 || d.model.class_vars[ci].is_empty() { continue }
+            let leaf = sel
+            leaf.class = ci.to_i64()
+            out.push(leaf)
+        }
+    }
+    if out.is_empty() { out.push(sel) }
+    out
+}
+
 /// Picks a selector of a random union, as Timefold: uniform when every weight is the same,
 /// else by weight with one `nextDouble` over the cumulative weights.
 pub fn pick_index(sels: Vec<Selector>, mut rng: JRandom) -> u64 {

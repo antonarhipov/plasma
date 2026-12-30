@@ -18,9 +18,18 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let m = bloodfold.examples.school.model(f)
     let s = bloodfold.Sol.new(m, move f)
     let ch_only = if std.sys.Env.arg(3) is .Some(a) { a == "ch" } else { false }
+    // `ls`: the default phases with a step limit (arg 4) on local search.
+    let ls = if std.sys.Env.arg(3) is .Some(a) { a == "ls" } else { false }
+    let ls_steps: u64 = 1000
+    if std.sys.Env.arg(4) is .Some(a) { ls_steps = std.num.parse_u64(a) ?? 1000 }
     let cfg = bloodfold.SolverConfig<bloodfold.examples.school.School> {
         term: bloodfold.Termination.spent_seconds(secs),
-        phases: if ch_only { [.Construction(bloodfold.Construction {})] } else { [] },
+        phases: if ch_only { [.Construction(bloodfold.Construction {})] } else if ls {
+            [
+                .Construction(bloodfold.Construction {}),
+                .LocalSearch(bloodfold.LocalSearch { term: bloodfold.Termination { steps: ls_steps } }),
+            ]
+        } else { [] },
     }
     let r = bloodfold.solve(move m, move s, bloodfold.examples.school.constraints(), cfg)
     let ms = std.num.max(r.stats.spent_ms, 1)

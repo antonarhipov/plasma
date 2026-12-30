@@ -626,6 +626,8 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
     let sels: Vec<Selector> = if ls.selectors.is_empty() { default_selectors(d.model) } else { ls.selectors.clone() }
     let mv = Movable.ordered(d, ls.order)
     let ordered = ls.order != .Random
+    let leaves: Vec<Vec<Selector>> = []
+    for sel in sels { leaves.push(sel.unfold(d, mv)) }
     // Acceptors start from the best score, as Timefold's phaseStarted.
     let acc = AcceptorState.new(ls.acceptor, r.best)
     let limit = std.num.max(ls.accepted_count_limit, 1)
@@ -640,12 +642,17 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
         let accepted: u64 = 0
         let selected: u64 = 0
         let nb = if ordered { Neighbourhood.build(d, mv, sels, ls.order, mut r.rs.moves) } else { Neighbourhood.empty() }
-        // Timefold's random union: each child iterator holds its next doable move, drawn when
-        // the step's iterator is made and again as soon as that move is taken.
-        let union = !ordered && sels.len() > 1
-        let upcoming: Vec<Option<Move>> = []
-        if union {
-            for sel in sels { upcoming.push(sel.random_move(d, mv, mut r.rs.moves)) }
+        // Timefold's random union: every leaf iterator holds its next raw candidate, drawn when
+        // the step's iterator is made and again as soon as it is taken. A selector Timefold
+        // unfolds (per variable or per class) is a union of its own. The move stream is split
+        // per step, so prefetching even a lone selector draws exactly what Timefold draws.
+        let upcoming: Vec<Vec<Option<Move>>> = []
+        if !ordered {
+            for i in 0..sels.len() {
+                let row: Vec<Option<Move>> = []
+                for leaf in leaves[i] { row.push(leaf.random_move(d, mv, mut r.rs.moves)) }
+                upcoming.push(row)
+            }
         }
         let cap = if ordered { nb.total } else { max_selected }
         while accepted < limit && selected < cap {
@@ -656,14 +663,11 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
                     nb.at(d, mv, i, mut r.rs.moves)
                 }
             } else {
-                if union {
-                    let k = pick_index(sels, mut r.rs.moves)
-                    let taken = upcoming[k].clone()
-                    upcoming[k] = sels[k].random_move(d, mv, mut r.rs.moves)
-                    taken
-                } else {
-                    sels[0].random_move(d, mv, mut r.rs.moves)
-                }
+                let k = pick_index(sels, mut r.rs.moves)
+                let j = if leaves[k].len() > 1 { r.rs.moves.next_int_below(leaves[k].len()) } else { 0 }
+                let taken = upcoming[k][j].clone()
+                upcoming[k][j] = leaves[k][j].random_move(d, mv, mut r.rs.moves)
+                taken
             }
             let .Some(m) = next else { continue }
             if !d.is_doable(m) { continue }

@@ -153,6 +153,11 @@ public class SchoolBench {
                     .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
             cfg.setPhaseConfigList(List.of(ch));
         }
+        if (args.length > 3 && args[3].equals("ls")) {
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig()
+                    .withTerminationConfig(new TerminationConfig().withStepCountLimit(args.length > 4 ? Integer.parseInt(args[4]) : 1000));
+            cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
+        }
         var solver = SolverFactory.<Timetable>create(cfg).buildSolver();
         long t0 = System.nanoTime();
         Timetable best = solver.solve(problem);
