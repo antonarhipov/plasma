@@ -75,7 +75,7 @@ Getting there took these fixes:
   different value, so routing tabu used to protect the wrong visits and the search cycled.
 - ORIGINAL list change runs in Timefold's order: each value, then each entity's first unpinned
   index, then right after each value, then unassigned. ORIGINAL list swap visits ordered pairs
-  in both directions.
+  in both directions, and so does ORIGINAL swap (Timefold builds two entity selectors).
 - The default construction heuristic is Timefold's default: entities most difficult first,
   values weakest first.
 

@@ -221,7 +221,9 @@ pub fn Neighbourhood.at<S, C>(n: Neighbourhood, d: Director<S, C>, mv: Movable, 
                 .Some(Move.change(b.id, e, to))
             },
             .Swap => {
-                if x1 >= x2 { return .None }
+                // Ordered pairs, both directions: Timefold's original swap iterator uses two
+                // entity selectors.
+                if x1 == x2 { return .None }
                 let list = mv.ents[b.id.to_u64()]
                 .Some(Move.swap(b.id, list[x1], list[x2]))
             },
