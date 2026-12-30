@@ -167,6 +167,16 @@ public class VrpBench {
                     .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
             cfg.setPhaseConfigList(List.of(ch));
         }
+        if (args.length > 3 && args[3].equals("sub")) {
+            var union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(
+                    new ai.timefold.solver.core.config.heuristic.selector.move.generic.list.SubListChangeMoveSelectorConfig(),
+                    new ai.timefold.solver.core.config.heuristic.selector.move.generic.list.SubListSwapMoveSelectorConfig());
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig().withMoveSelectorConfig(union)
+                    .withTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
+            var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig()
+                    .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
+            cfg.setPhaseConfigList(List.of(ch, ls));
+        }
         if (args.length > 3 && args[3].equals("ls")) {
             var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig()
                     .withTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));

@@ -241,6 +241,58 @@ fn rand_list_value<S, C>(d: Director<S, C>, li: u64, assigned: bool, mut rng: JR
     -1
 }
 
+/// Timefold's random list destination: one draw over the entity starts, the slots right after
+/// values and (if allowed) unassigned, then the entity or value it names. `.None`: no move;
+/// `.Some(.None)`: the unassigned destination.
+fn rand_destination<S, C>(d: Director<S, C>, li: u64, owners: Vec<i64>, mut rng: JRandom) -> Option<Option<(i64, u64)>> {
+    let unas = d.model.lists[li].allows_unassigned
+    let class = d.model.lists[li].class
+    let ne = d.model.classes[class.to_u64()].count
+    let nv = d.sol.owner[li].len()
+    let r = rng.below(ne + nv + (if unas { 1 } else { 0 }))
+    let bound = if unas { ne + 1 } else { ne }
+    if unas && r == 0 { return .Some(.None) }
+    if r < bound {
+        let e = rand_ent(d, class, owners, mut rng)
+        return .Some(.Some((e, d.sol.pinned_prefix[li][e.to_u64()])))
+    }
+    let w = rand_list_value(d, li, unas, mut rng)
+    // Only a solution still under construction has unassigned values here.
+    if w < 0 || d.sol.owner[li][w.to_u64()] == UNASSIGNED { return .None }
+    // The raw index after w, used as the index after removal, as in Timefold.
+    .Some(.Some((d.sol.owner[li][w.to_u64()], d.sol.pos[li][w.to_u64()].to_u64() + 1)))
+}
+
+fn nth_triangle(n: u64) -> u64 { n * (n + 1) / 2 }
+
+/// Timefold's random sublist: a movable assigned value picks the list, then one draw over the
+/// list's sublists (Timefold's triangle numbering) gives start and length. `max` 0: no limit.
+fn rand_sublist<S, C>(d: Director<S, C>, li: u64, max: u64, mut rng: JRandom) -> Option<(i64, u64, u64)> {
+    let nv = d.sol.owner[li].len()
+    if nv == 0 { return .None }
+    let biggest: u64 = 0
+    for e in 0..d.sol.lists[li].len() {
+        biggest = std.num.max(biggest, d.sol.lists[li][e].len() - d.sol.pinned_prefix[li][e])
+    }
+    if biggest == 0 { return .None }
+    for _ in 0..nv * 10 {
+        let v = rand_list_value(d, li, false, mut rng)
+        if v < 0 { return .None }
+        let e = d.sol.owner[li][v.to_u64()]
+        if e == UNASSIGNED { continue }
+        let fu = d.sol.pinned_prefix[li][e.to_u64()]
+        let size = d.sol.lists[li][e.to_u64()].len() - fu
+        if size < 1 { continue }
+        let count = nth_triangle(size)
+        let top = if max == 0 || size <= max { 0 } else { nth_triangle(size - max) }
+        let index = rng.below(count - top) + top + 1
+        let level = std.f64.ceil((std.f64.sqrt(8.0 * index.to_f64() + 1.0) - 1.0) / 2.0).to_u64()
+        let on_level = index - nth_triangle(level - 1)
+        return .Some((e, on_level - 1 + fu, size - level + 1))
+    }
+    .None
+}
+
 /// Timefold's list swap of an assigned and an unassigned value: the assigned one leaves its
 /// list and the other takes its place.
 pub fn unassigned_swap<S, C>(d: Director<S, C>, lv: u32, a: i64, b: i64) -> Move {
@@ -266,22 +318,8 @@ fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: JRand
             // entity starts, the slots right after assigned values and (if allowed) unassigned.
             let v = rand_list_value(d, li, false, mut rng)
             if v < 0 { return .None }
-            let unas = d.model.lists[li].allows_unassigned
-            let class = d.model.lists[li].class
-            let ne = d.model.classes[class.to_u64()].count
-            let r = rng.below(ne + nv + (if unas { 1 } else { 0 }))
-            let bound = if unas { ne + 1 } else { ne }
             let o = d.sol.owner[li][v.to_u64()]
-            let dest: Option<(i64, u64)> = if unas && r == 0 { .None } else if r < bound {
-                let e = rand_ent(d, class, owners, mut rng)
-                .Some((e, d.sol.pinned_prefix[li][e.to_u64()]))
-            } else {
-                let w = rand_list_value(d, li, unas, mut rng)
-                // Only a solution still under construction has unassigned values here.
-                if w < 0 || d.sol.owner[li][w.to_u64()] == UNASSIGNED { return .None }
-                // The raw index after w, used as the index after removal, as in Timefold.
-                .Some((d.sol.owner[li][w.to_u64()], d.sol.pos[li][w.to_u64()].to_u64() + 1))
-            }
+            let .Some(dest) = rand_destination(d, li, owners, mut rng) else { return .None }
             if dest is .Some(t) {
                 if o == UNASSIGNED { .Assign { lv, v, te: t.0, ti: t.1 } }
                 else { .Change { lv, fe: o, fi: d.sol.pos[li][v.to_u64()].to_u64(), te: t.0, ti: t.1 } }
@@ -304,28 +342,27 @@ fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: JRand
             .Swap { lv, e1: oa, i1: d.sol.pos[li][a.to_u64()].to_u64(), e2: ob, i2: d.sol.pos[li][b.to_u64()].to_u64() }
         },
         .SubListChange => {
-            let fe = rand_elem(owners, mut rng)
-            let fl = d.sol.lists[li][fe.to_u64()].len()
-            if fl == 0 { return .None }
-            let fi = rng.below(fl)
-            let cap = if sel.max_sub > 0 { std.num.min(sel.max_sub, fl - fi) } else { fl - fi }
-            let len = 1 + rng.below(cap)
-            let te = rand_elem(owners, mut rng)
-            let tl = d.sol.lists[li][te.to_u64()].len()
-            let room = if te == fe { tl - len } else { tl }
-            .SubChange { lv, fe, fi, len, te, ti: rand_upto(room, mut rng), rev: rng.below(2) == 0 }
+            // Timefold's random sublist change: a sublist, a destination drawn as for list
+            // change (index after removal), then reversing.
+            let .Some(sub) = rand_sublist(d, li, sel.max_sub, mut rng) else { return .None }
+            let .Some(dest) = rand_destination(d, li, owners, mut rng) else { return .None }
+            let .Some(t) = dest else {
+                // Unassign the whole sublist, last element first.
+                let ms: Vec<Move> = []
+                for k in 0..sub.2 { ms.push(.List(.Unassign { lv, e: sub.0, i: sub.1 + sub.2 - 1 - k })) }
+                return .Some(.Multi { moves: ms })
+            }
+            let rev = rng.next_int() < 0
+            .SubChange { lv, fe: sub.0, fi: sub.1, len: sub.2, te: t.0, ti: t.1, rev }
         },
         .SubListSwap => {
-            let e1 = rand_elem(owners, mut rng)
-            let e2 = rand_elem(owners, mut rng)
-            let n1 = d.sol.lists[li][e1.to_u64()].len()
-            let n2 = d.sol.lists[li][e2.to_u64()].len()
-            if n1 == 0 || n2 == 0 { return .None }
-            let i1 = rng.below(n1)
-            let i2 = rng.below(n2)
-            let c1 = if sel.max_sub > 0 { std.num.min(sel.max_sub, n1 - i1) } else { n1 - i1 }
-            let c2 = if sel.max_sub > 0 { std.num.min(sel.max_sub, n2 - i2) } else { n2 - i2 }
-            .SubSwap { lv, e1, i1, l1: 1 + rng.below(c1), e2, i2, l2: 1 + rng.below(c2), rev: rng.below(2) == 0 }
+            // Timefold's random sublist swap: a left and a right sublist, then reversing.
+            let .Some(a) = rand_sublist(d, li, sel.max_sub, mut rng) else { return .None }
+            let .Some(b) = rand_sublist(d, li, sel.max_sub, mut rng) else { return .None }
+            let rev = rng.next_int() < 0
+            // On one list the earlier sublist is the left one, as Timefold normalizes.
+            let (l, r) = if a.0 == b.0 && a.1 > b.1 { (b, a) } else { (a, b) }
+            .SubSwap { lv, e1: l.0, i1: l.1, l1: l.2, e2: r.0, i2: r.1, l2: r.2, rev }
         },
         .TwoOpt => {
             let e = rand_elem(owners, mut rng)
