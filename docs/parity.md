@@ -81,7 +81,8 @@ these Timefold rules:
 - entities and list values are drawn over the whole class and drawn again while pinned;
 - a ruin draws its count, then up to that many attempts per slot, then the recreate seed,
   and recreating follows Timefold's default queued placer (most difficult first, then entity
-  order; values weakest first);
+  order; values weakest first); list ruins only count duplicates as failed attempts and
+  recreate in value order;
 - a list change draws its value, then one number over entity starts, slots after values and
   unassigned, then the entity or value it names;
 - a tie between finalists is one draw over all of them, in evaluation order.
@@ -95,6 +96,7 @@ for entity:
 | Default local search, two variables per entity | school, 400 lessons | 20000 | 1 |
 | Late acceptance, random list change and list swap | routing, 3 x 20 | 2000 | 1-5 |
 | Ruin and recreate only (late acceptance) | employees | 2000 | 1-5 |
+| List ruin and recreate only (late acceptance) | routing, 3 x 40 | 500 | 1-3 |
 | Default search, ruin and recreate and tabu from a warm start with 16 pinned shifts | employees | 300-1000 | 1 |
 | Hill climbing, late acceptance, diversified late acceptance, simulated annealing, great deluge, step counting (ORIGINAL, whole neighbourhood) | employees | 500 | 1-3 |
 | Entity tabu (ORIGINAL, 1000 accepted) | employees | 500 | 1-3 |
@@ -204,7 +206,6 @@ agree only in distribution:
 - k-opt (part of Timefold's default list union with list change and list swap), sublist
   change and sublist swap;
 - pillar moves with sub-pillars;
-- ruin and recreate on a list variable;
 - the SHUFFLED selection order, and probabilistic entity selection by weight.
 
 Anything limited by wall-clock time can't repeat run to run on either side.

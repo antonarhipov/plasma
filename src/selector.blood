@@ -367,11 +367,13 @@ fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: JRand
             if k == 0 { return .None }
             let values: Vec<i64> = []
             for _ in 0..k {
-                // Up to k draws per slot for a new assigned value, as Timefold; else no move.
+                // Up to k draws per slot for a new value, as Timefold; else no move at once.
+                // Unassigned and pinned values are filtered out (drawn again), not attempts.
                 let found = false
                 for _ in 0..k {
-                    let v = rng.below(nv).to_i64()
-                    if d.sol.owner[li][v.to_u64()] != UNASSIGNED && !values.contains(v) {
+                    let v = rand_list_value(d, li, true, mut rng)
+                    if v < 0 { return .None }
+                    if !values.contains(v) {
                         values.push(v)
                         found = true
                         break
@@ -379,6 +381,8 @@ fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: JRand
                 }
                 if !found { return .None }
             }
+            // Timefold draws a seed for the recreate phase; recreating draws nothing.
+            let _ = rng.next_long()
             .RuinRecreate { lv, values }
         },
     }

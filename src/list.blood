@@ -369,7 +369,11 @@ pub fn Director.do_list<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: ListMove) 
             let i = d.sol.pos[li][v.to_u64()].to_u64()
             let _ = d.do_move(.List(.Unassign { lv, e: o, i }))
         }
-        for v in values {
+        // Timefold recreates with its queued value placer filtered to the ruined values: value
+        // order, not ruin order.
+        let order = values.clone()
+        order.sort()
+        for v in order {
             let _ = d.insert_best(lv, v)
         }
         return .List(.Set { lv, ents, lists: olds })
