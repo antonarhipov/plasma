@@ -51,7 +51,10 @@ test "solve" {
 }
 ```
 
-Full examples: [school timetabling](examples/school.blood),
+Full examples: [school timetabling](examples/school.blood) (the Timefold quickstart's
+constraints on generated data), [a realistic school week](examples/timetable.blood) (a
+curriculum for twelve classes, specialist rooms, double lessons, part-time staff, pinned
+tutor periods; `blood run --release bloodfold.examples.timetable.main -- 30 7A`),
 [employee scheduling](examples/employees.blood), [vehicle routing](examples/vrp.blood).
 
 ## How it maps to Timefold

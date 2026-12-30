@@ -1,0 +1,581 @@
+/// A realistic school timetable: one week at a (fictional) secondary school with twelve classes
+/// from year 7 to year 12. Unlike `school.blood`, the data is not random: lessons come from a
+/// curriculum (hours per subject per year), each class keeps one teacher per subject, rooms have
+/// kinds and capacities, some lessons are doubles, part-time teachers have days off, and every
+/// class starts the week with a pinned tutor period in its own homeroom.
+///
+/// Run it: `blood run --release bloodfold.examples.timetable.main -- 30 7A`
+namespace bloodfold.examples.timetable
+
+pub struct Week {
+    // Timeslots
+    ts_day: Vec<i64>,
+    ts_period: Vec<i64>,
+    // Rooms
+    room_name: Vec<str>,
+    room_kind: Vec<i64>,
+    room_cap: Vec<i64>,
+    // Teachers
+    teacher_name: Vec<str>,
+    teacher_code: Vec<str>,
+    /// Bit d set: the teacher does not work on day d.
+    teacher_off: Vec<i64>,
+    // Classes (student groups)
+    group_name: Vec<str>,
+    group_year: Vec<i64>,
+    group_size: Vec<i64>,
+    group_home: Vec<i64>,
+    // Subjects
+    subject_name: Vec<str>,
+    subject_code: Vec<str>,
+    subject_room: Vec<i64>,
+    // Lessons
+    subject: Vec<i64>,
+    teacher: Vec<i64>,
+    group: Vec<i64>,
+    /// The lesson's teaching unit: both halves of a double lesson share it.
+    unit: Vec<i64>,
+    is_double: Vec<bool>,
+}
+
+pub const LESSON: u32 = 0
+pub const TIMESLOT: u32 = 1
+pub const ROOM: u32 = 2
+pub const V_TS: u32 = 0
+pub const V_ROOM: u32 = 1
+
+pub const DAYS: i64 = 5
+pub const PERIODS: i64 = 8
+/// Lunch comes after this period (0-based), so a double lesson can't straddle it.
+pub const BEFORE_LUNCH: i64 = 4
+
+// Room kinds
+pub const CLASSROOM: i64 = 0
+pub const SCIENCE_LAB: i64 = 1
+pub const BIO_LAB: i64 = 2
+pub const SPORTS_HALL: i64 = 3
+pub const ICT: i64 = 4
+pub const ART_STUDIO: i64 = 5
+pub const MUSIC_ROOM: i64 = 6
+
+// Subjects
+pub const TUTOR: i64 = 0
+pub const MATHS: i64 = 1
+pub const ENGLISH: i64 = 2
+
+pub fn day_name(d: i64) -> str {
+    match d { 0 => "Mon", 1 => "Tue", 2 => "Wed", 3 => "Thu", _ => "Fri" }
+}
+
+pub fn period_start(p: i64) -> str {
+    match p {
+        0 => "08:00", 1 => "08:50", 2 => "09:40", 3 => "10:45",
+        4 => "11:35", 5 => "13:10", 6 => "14:00", _ => "14:50",
+    }
+}
+
+fn Week.add_room(mut w: Week, name: str, kind: i64, cap: i64) {
+    w.room_name.push(name.clone())
+    w.room_kind.push(kind)
+    w.room_cap.push(cap)
+}
+
+fn Week.add_subject(mut w: Week, name: str, code: str, room: i64) {
+    w.subject_name.push(name.clone())
+    w.subject_code.push(code.clone())
+    w.subject_room.push(room)
+}
+
+fn Week.add_teacher(mut w: Week, name: str, code: str, off: i64) {
+    w.teacher_name.push(name.clone())
+    w.teacher_code.push(code.clone())
+    w.teacher_off.push(off)
+}
+
+/// Weekly hours of `subject` for a class in `year` (7 to 12).
+fn hours(subject: i64, year: i64) -> i64 {
+    let y = (year - 7).to_u64()
+    let table: Vec<Vec<i64>> = [
+        [1, 1, 1, 1, 1, 1], // Tutor period
+        [5, 5, 5, 5, 5, 5], // Maths
+        [4, 4, 4, 4, 4, 4], // English
+        [3, 3, 3, 3, 2, 2], // French
+        [2, 2, 2, 2, 2, 2], // History
+        [2, 2, 2, 2, 1, 1], // Geography
+        [2, 2, 2, 2, 2, 2], // Biology
+        [0, 2, 2, 2, 2, 2], // Chemistry
+        [1, 2, 2, 2, 3, 3], // Physics
+        [1, 1, 2, 2, 2, 2], // Computing
+        [3, 3, 3, 3, 2, 2], // PE
+        [2, 2, 2, 1, 1, 1], // Art
+        [1, 1, 1, 1, 0, 0], // Music
+        [1, 1, 1, 1, 1, 1], // Ethics
+    ]
+    table[subject.to_u64()][y]
+}
+
+/// Taught as one double lesson (two consecutive periods) rather than as singles.
+fn taught_double(subject: i64, year: i64) -> bool {
+    (subject == 11 && year <= 9) || (subject == 7 && year >= 11)
+}
+
+/// Teachers qualified for `subject`, by index.
+fn qualified(subject: i64) -> Vec<i64> {
+    match subject {
+        0 => [],
+        1 => [0, 1, 2, 14],
+        2 => [3, 4, 5],
+        3 => [6, 7],
+        4 => [8, 9],
+        5 => [8, 9],
+        6 => [10],
+        7 => [11],
+        8 => [11, 12],
+        9 => [12, 14],
+        10 => [15, 16],
+        11 => [17],
+        12 => [18],
+        _ => [19, 13],
+    }
+}
+
+/// The school: rooms, subjects, staff and classes, and the lessons the curriculum asks for.
+/// Teachers are allocated before timetabling (as schools do): each class gets one teacher per
+/// subject, the least loaded qualified one.
+pub fn northfield() -> Week {
+    let w = Week {
+        ts_day: [], ts_period: [], room_name: [], room_kind: [], room_cap: [],
+        teacher_name: [], teacher_code: [], teacher_off: [],
+        group_name: [], group_year: [], group_size: [], group_home: [],
+        subject_name: [], subject_code: [], subject_room: [],
+        subject: [], teacher: [], group: [], unit: [], is_double: [],
+    }
+    for d in 0..DAYS {
+        for p in 0..PERIODS {
+            w.ts_day.push(d)
+            w.ts_period.push(p)
+        }
+    }
+    for i in 1..13 {
+        let n = if i < 10 { "R10$i" } else { "R1$i" }
+        w.add_room(n, CLASSROOM, 30)
+    }
+    w.add_room("R201", CLASSROOM, 32)
+    w.add_room("Seminar", CLASSROOM, 20)
+    w.add_room("Lab 1", SCIENCE_LAB, 30)
+    w.add_room("Lab 2", SCIENCE_LAB, 30)
+    w.add_room("Bio lab", BIO_LAB, 30)
+    w.add_room("Hall A", SPORTS_HALL, 32)
+    w.add_room("Hall B", SPORTS_HALL, 32)
+    w.add_room("ICT", ICT, 30)
+    w.add_room("Art", ART_STUDIO, 30)
+    w.add_room("Music", MUSIC_ROOM, 30)
+
+    w.add_subject("Tutor period", "Tu", CLASSROOM)
+    w.add_subject("Maths", "Ma", CLASSROOM)
+    w.add_subject("English", "En", CLASSROOM)
+    w.add_subject("French", "Fr", CLASSROOM)
+    w.add_subject("History", "Hi", CLASSROOM)
+    w.add_subject("Geography", "Ge", CLASSROOM)
+    w.add_subject("Biology", "Bi", BIO_LAB)
+    w.add_subject("Chemistry", "Ch", SCIENCE_LAB)
+    w.add_subject("Physics", "Ph", SCIENCE_LAB)
+    w.add_subject("Computing", "Cs", ICT)
+    w.add_subject("PE", "PE", SPORTS_HALL)
+    w.add_subject("Art", "Ar", ART_STUDIO)
+    w.add_subject("Music", "Mu", MUSIC_ROOM)
+    w.add_subject("Ethics", "Et", CLASSROOM)
+
+    let mon: i64 = 1
+    let wed: i64 = 4
+    let thu: i64 = 8
+    let fri: i64 = 16
+    w.add_teacher("Ada Okafor", "AOK", 0)
+    w.add_teacher("Ben Lindqvist", "BLI", 0)
+    w.add_teacher("Carmen Ruiz", "CRU", 0)
+    w.add_teacher("Dara Byrne", "DBY", 0)
+    w.add_teacher("Eliot Marsh", "EMA", 0)
+    w.add_teacher("Farah Haddad", "FHA", fri)
+    w.add_teacher("Gilles Moreau", "GMO", 0)
+    w.add_teacher("Hana Kimura", "HKI", fri)
+    w.add_teacher("Ivan Petrov", "IPE", 0)
+    w.add_teacher("Jonas Weber", "JWE", 0)
+    w.add_teacher("Kiri Walker", "KWA", 0)
+    w.add_teacher("Leila Nasser", "LNA", 0)
+    w.add_teacher("Marco Bianchi", "MBI", 0)
+    w.add_teacher("Nadia Popescu", "NPO", wed | fri)
+    w.add_teacher("Nora Feld", "NFE", 0)
+    w.add_teacher("Owen Price", "OPR", 0)
+    w.add_teacher("Priya Shah", "PSH", 0)
+    w.add_teacher("Quinn Adebayo", "QAD", 0)
+    w.add_teacher("Rosa Silva", "RSI", wed | fri)
+    w.add_teacher("Sam Cohen", "SCO", mon | thu)
+
+    let sizes: Vec<i64> = [29, 28, 30, 27, 28, 30, 26, 29, 21, 19, 18, 20]
+    for y in 7..13 {
+        for half in 0..2 {
+            let g = w.group_name.len()
+            w.group_name.push(if half == 0 { "${y}A" } else { "${y}B" })
+            w.group_year.push(y.to_i64())
+            w.group_size.push(sizes[g])
+            w.group_home.push(g.to_i64())
+        }
+    }
+
+    let load: Vec<i64> = Vec.filled<i64>(w.teacher_name.len(), 0)
+    let tutor_of: Vec<i64> = []
+    let is_tutor: Vec<bool> = Vec.filled<bool>(w.teacher_name.len(), false)
+    for g in 0..w.group_name.len() {
+        let year = w.group_year[g]
+        // Tutor periods are filled in once the class's teachers are known.
+        let mine: Vec<(i64, i64)> = []
+        for s in 1..w.subject_name.len().to_i64() {
+            let h = hours(s, year)
+            if h == 0 { continue }
+            let best: i64 = -1
+            for t in qualified(s) {
+                if best < 0 || load[t.to_u64()] < load[best.to_u64()] { best = t }
+            }
+            load[best.to_u64()] += h
+            mine.push((h, best))
+            let double = taught_double(s, year)
+            for k in 0..h {
+                let id = w.subject.len().to_i64()
+                w.subject.push(s)
+                w.teacher.push(best)
+                w.group.push(g.to_i64())
+                w.unit.push(if double && k % 2 == 1 { id - 1 } else { id })
+                w.is_double.push(double)
+            }
+        }
+        // The class teacher: whoever teaches the class most, free on Mondays and not yet a tutor.
+        let tutor: i64 = -1
+        let most: i64 = 0
+        for ht in mine {
+            let t = ht.1
+            if is_tutor[t.to_u64()] || (w.teacher_off[t.to_u64()] & mon) != 0 { continue }
+            if ht.0 > most {
+                most = ht.0
+                tutor = t
+            }
+        }
+        is_tutor[tutor.to_u64()] = true
+        tutor_of.push(tutor)
+    }
+    // Tutor periods go last, so that pinned lessons are easy to find.
+    for g in 0..w.group_name.len() {
+        let id = w.subject.len().to_i64()
+        w.subject.push(TUTOR)
+        w.teacher.push(tutor_of[g])
+        w.group.push(g.to_i64())
+        w.unit.push(id)
+        w.is_double.push(false)
+    }
+    w
+}
+
+/// The lessons' rooms: of the subject's kind and big enough for the class.
+fn room_fits(s: bloodfold.Sol<Week>, e: i64, room: i64) -> bool {
+    let f = s.facts
+    let r = room.to_u64()
+    let l = e.to_u64()
+    f.room_kind[r] == f.subject_room[f.subject[l].to_u64()] && f.room_cap[r] >= f.group_size[f.group[l].to_u64()]
+}
+
+/// Specialist rooms and doubles are the hard part: place them first.
+fn difficulty(s: bloodfold.Sol<Week>, e: i64) -> i64 {
+    let f = s.facts
+    let l = e.to_u64()
+    let k = if f.subject_room[f.subject[l].to_u64()] != CLASSROOM { 2 } else { 0 }
+    k + if f.is_double[l] { 1 } else { 0 }
+}
+
+pub fn model(w: Week) -> bloodfold.Model<Week> {
+    let m = bloodfold.Model.new<Week>()
+    let _ = m.entity("Lesson", w.subject.len())
+    let _ = m.fact("Timeslot", w.ts_day.len())
+    let _ = m.fact("Room", w.room_name.len())
+    let _ = m.var("timeslot", LESSON, TIMESLOT)
+    let _ = m.var("room", LESSON, ROOM)
+    m.set_allowed(V_ROOM, room_fits)
+    m.set_difficulty(LESSON, difficulty)
+    m
+}
+
+/// A solution with every tutor period pinned to Monday 08:00 in the class's homeroom.
+pub fn initial(m: bloodfold.Model<Week>, move w: Week) -> bloodfold.Sol<Week> {
+    let s = bloodfold.Sol.new(m, move w)
+    for e in 0..s.facts.subject.len() {
+        if s.facts.subject[e] != TUTOR { continue }
+        let l = e.to_i64()
+        s.assign(V_TS, l, 0)
+        s.assign(V_ROOM, l, s.facts.group_home[s.facts.group[e].to_u64()])
+        s.pin(LESSON, l, true)
+    }
+    s
+}
+
+// ---------------------------------------------------------------------------------------------
+// Constraints
+
+pub fn ts(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.val(V_TS, t.a()) }
+pub fn room(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.val(V_ROOM, t.a()) }
+pub fn teacher(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.teacher[t.a().to_u64()] }
+pub fn group(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.group[t.a().to_u64()] }
+pub fn subject(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.subject[t.a().to_u64()] }
+pub fn unit(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.unit[t.a().to_u64()] }
+pub fn day(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.ts_day[ts(s, t).to_u64()] }
+pub fn period(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { s.facts.ts_period[ts(s, t).to_u64()] }
+fn group_day(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { group(s, t) * DAYS + day(s, t) }
+fn teacher_day(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { teacher(s, t) * DAYS + day(s, t) }
+
+fn day_off(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool {
+    (s.facts.teacher_off[teacher(s, t).to_u64()] & (1 << day(s, t))) != 0
+}
+
+/// Both halves of a double lesson: same day, neighbouring periods, not across lunch.
+fn adjacent(s: bloodfold.Sol<Week>, a: i64, b: i64) -> bool {
+    let ta = s.val(V_TS, a).to_u64()
+    let tb = s.val(V_TS, b).to_u64()
+    let pa = s.facts.ts_period[ta]
+    let pb = s.facts.ts_period[tb]
+    s.facts.ts_day[ta] == s.facts.ts_day[tb] && (pa - pb == 1 || pb - pa == 1) && std.num.min(pa, pb) != BEFORE_LUNCH
+}
+
+fn split(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool { !adjacent(s, t.a(), t.b()) }
+fn room_change(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool { s.val(V_ROOM, t.a()) != s.val(V_ROOM, t.b()) }
+
+/// Group-by output (key, first period, last period, lessons): free periods in between.
+fn gaps(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { t.c() - t.b() + 1 - t.d() }
+fn has_gaps(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool { gaps(s, t) > 0 }
+
+/// Group-by output (group, subject, day, units): more than one lesson of the subject that day.
+fn repeats(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { t.d() - 1 }
+fn repeated(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool { t.d() > 1 }
+
+fn core_after_lunch(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool {
+    let sub = subject(s, t)
+    (sub == MATHS || sub == ENGLISH) && period(s, t) > BEFORE_LUNCH
+}
+
+fn young_last_period(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool {
+    s.facts.group_year[group(s, t).to_u64()] <= 8 && period(s, t) == PERIODS - 1
+}
+
+fn away_from_homeroom(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool {
+    let f = s.facts
+    let l = t.a().to_u64()
+    f.subject_room[f.subject[l].to_u64()] == CLASSROOM && room(s, t) != f.group_home[f.group[l].to_u64()]
+}
+
+/// Group-by output (teacher-day, lessons): periods taught beyond six.
+fn over_six(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> bool { t.b() > 6 }
+fn above_six(s: bloodfold.Sol<Week>, t: bloodfold.Tuple) -> i64 { t.b() - 6 }
+
+pub fn constraints() -> bloodfold.Network<Week> {
+    let n = bloodfold.Network.new<Week>(.HardSoft)
+    let hard = bloodfold.Score.hard_soft(1, 0)
+    let soft = bloodfold.Score.hard_soft(0, 1)
+    let soft2 = bloodfold.Score.hard_soft(0, 2)
+    let soft3 = bloodfold.Score.hard_soft(0, 3)
+    let lessons = n.for_each(LESSON)
+
+    let rc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(room, room)])
+    let _ = n.penalize(rc, "Room conflict", hard)
+    let tc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(teacher, teacher)])
+    let _ = n.penalize(tc, "Teacher conflict", hard)
+    let gc = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(ts, ts), bloodfold.Joiner.equal(group, group)])
+    let _ = n.penalize(gc, "Class conflict", hard)
+    let _ = n.penalize(n.filter(lessons, day_off), "Teacher's day off", hard)
+    let halves = n.for_each_unique_pair(LESSON, [bloodfold.Joiner.equal(unit, unit)])
+    let _ = n.penalize(n.filter(halves, split), "Double lesson split", hard)
+
+    let gd = n.group_by(lessons, [group_day], [.Min { f: period }, .Max { f: period }, bloodfold.Collector.count()])
+    let _ = n.penalize_by(n.filter(gd, has_gaps), "Free period for a class", soft3, gaps)
+    let td = n.group_by(lessons, [teacher_day], [.Min { f: period }, .Max { f: period }, bloodfold.Collector.count()])
+    let _ = n.penalize_by(n.filter(td, has_gaps), "Free period for a teacher", soft, gaps)
+    let sd = n.group_by(lessons, [group, subject, day], [.CountDistinct { f: unit }])
+    let _ = n.penalize_by(n.filter(sd, repeated), "Subject twice in a day", soft2, repeats)
+    let _ = n.penalize(n.filter(lessons, core_after_lunch), "Maths and English in the morning", soft)
+    let _ = n.penalize(n.filter(lessons, young_last_period), "Years 7 and 8 finish early", soft2)
+    let _ = n.penalize(n.filter(lessons, away_from_homeroom), "Class in its homeroom", soft)
+    let _ = n.penalize(n.filter(halves, room_change), "Double lesson in one room", soft)
+    let busy = n.group_by(lessons, [teacher_day], [bloodfold.Collector.count()])
+    let _ = n.penalize_by(n.filter(busy, over_six), "Teacher teaches at most six periods a day", soft2, above_six)
+    n
+}
+
+/// The same constraints, computed from scratch (for differential testing).
+pub fn easy_score(s: bloodfold.Sol<Week>) -> bloodfold.Score {
+    let f = s.facts
+    let hard: i64 = 0
+    let soft: i64 = 0
+    let n = f.subject.len()
+    let ng = f.group_name.len()
+    let nt = f.teacher_name.len()
+    let on = Vec.filled<bool>(n, false)
+    for e in 0..n {
+        on[e] = s.is_assigned(V_TS, e.to_i64()) && s.is_assigned(V_ROOM, e.to_i64())
+    }
+    // Periods used per class-day and teacher-day, as counts per period.
+    let gslots = Vec.filled<i64>(ng * DAYS.to_u64() * PERIODS.to_u64(), 0)
+    let tslots = Vec.filled<i64>(nt * DAYS.to_u64() * PERIODS.to_u64(), 0)
+    let units: Set<(i64, i64, i64, i64)> = Set.new()
+    for a in 0..n {
+        if !on[a] { continue }
+        let la = a.to_i64()
+        let ta = s.val(V_TS, la)
+        let d = f.ts_day[ta.to_u64()]
+        let p = f.ts_period[ta.to_u64()]
+        for b in (a + 1)..n {
+            if !on[b] { continue }
+            let lb = b.to_i64()
+            let same_ts = ta == s.val(V_TS, lb)
+            if same_ts && s.val(V_ROOM, la) == s.val(V_ROOM, lb) { hard -= 1 }
+            if same_ts && f.teacher[a] == f.teacher[b] { hard -= 1 }
+            if same_ts && f.group[a] == f.group[b] { hard -= 1 }
+            if f.unit[a] == f.unit[b] {
+                if !adjacent(s, la, lb) { hard -= 1 }
+                if s.val(V_ROOM, la) != s.val(V_ROOM, lb) { soft -= 1 }
+            }
+        }
+        if (f.teacher_off[f.teacher[a].to_u64()] & (1 << d)) != 0 { hard -= 1 }
+        let sub = f.subject[a]
+        if (sub == MATHS || sub == ENGLISH) && p > BEFORE_LUNCH { soft -= 1 }
+        let g = f.group[a]
+        if f.group_year[g.to_u64()] <= 8 && p == PERIODS - 1 { soft -= 2 }
+        if f.subject_room[sub.to_u64()] == CLASSROOM && s.val(V_ROOM, la) != f.group_home[g.to_u64()] { soft -= 1 }
+        gslots[((g * DAYS + d) * PERIODS + p).to_u64()] += 1
+        tslots[((f.teacher[a] * DAYS + d) * PERIODS + p).to_u64()] += 1
+        let _ = units.insert((g, sub, d, f.unit[a]))
+    }
+    for k in 0..(ng * DAYS.to_u64()) { soft -= 3 * span_gaps(gslots, k) }
+    for k in 0..(nt * DAYS.to_u64()) {
+        soft -= span_gaps(tslots, k)
+        let c = day_count(tslots, k)
+        if c > 6 { soft -= 2 * (c - 6) }
+    }
+    let per: Map<(i64, i64, i64), i64> = Map.new()
+    for u in units.items_view() {
+        let key = (u.0, u.1, u.2)
+        per.insert(key, (per.lookup(key) ?? 0) + 1)
+    }
+    for c in per.values_view() {
+        if c > 1 { soft -= 2 * (c - 1) }
+    }
+    bloodfold.Score.hard_soft(hard, soft)
+}
+
+fn day_count(slots: Vec<i64>, k: u64) -> i64 {
+    let c: i64 = 0
+    for p in 0..PERIODS.to_u64() { c += slots[k * PERIODS.to_u64() + p] }
+    c
+}
+
+/// Empty periods between the first and the last lesson of day `k` (lessons counted with
+/// multiplicity, as the stream's count does).
+fn span_gaps(slots: Vec<i64>, k: u64) -> i64 {
+    let first: i64 = -1
+    let last: i64 = -1
+    for p in 0..PERIODS {
+        if slots[k * PERIODS.to_u64() + p.to_u64()] > 0 {
+            if first < 0 { first = p }
+            last = p
+        }
+    }
+    if first < 0 { return 0 }
+    std.num.max(0, last - first + 1 - day_count(slots, k))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Output
+
+fn pad(s: str, w: u64) -> str {
+    let out = s.clone()
+    while out.len() < w { out.push(" ") }
+    out
+}
+
+fn print_line(s: str) needs { std.sys.Stdio } {
+    let line = s.clone()
+    line.push("\n")
+    let _ = std.sys.Stdio.write_out(line) ?? ()
+}
+
+/// The week of one class (`for_teacher` false) or one teacher, as a grid of periods by days.
+pub fn grid(s: bloodfold.Sol<Week>, who: i64, for_teacher: bool) -> str {
+    let f = s.facts
+    let title = if for_teacher { f.teacher_name[who.to_u64()].clone() } else { "Class ${f.group_name[who.to_u64()]}" }
+    let out = "$title\n"
+    out.push(pad("", 7))
+    for d in 0..DAYS { out.push(pad(day_name(d), 17)) }
+    out.push("\n")
+    for p in 0..PERIODS {
+        if p == BEFORE_LUNCH + 1 { out.push("       -- lunch --\n") }
+        out.push(pad(period_start(p), 7))
+        for d in 0..DAYS {
+            let cell = "."
+            for e in 0..f.subject.len() {
+                let l = e.to_i64()
+                let mine = if for_teacher { f.teacher[e] == who } else { f.group[e] == who }
+                if !mine || !s.is_assigned(V_TS, l) { continue }
+                let t = s.val(V_TS, l).to_u64()
+                if f.ts_day[t] != d || f.ts_period[t] != p { continue }
+                let other = if for_teacher { f.group_name[f.group[e].to_u64()].clone() } else { f.teacher_code[f.teacher[e].to_u64()].clone() }
+                let r = if s.is_assigned(V_ROOM, l) { f.room_name[s.val(V_ROOM, l).to_u64()].clone() } else { "?" }
+                cell = "${f.subject_code[f.subject[e].to_u64()]} $other $r"
+            }
+            out.push(pad(cell, 17))
+        }
+        out.push("\n")
+    }
+    out
+}
+
+/// First Fit, then Simulated Annealing with the default change and swap moves. Late Acceptance
+/// (the default) stalls here around -140soft: with many equal-cost lessons it keeps accepting
+/// moves that undo small gains, such as a class leaving its homeroom. Annealing from a
+/// temperature of one soft point settles them (about -20soft in 20 seconds).
+pub fn phases() -> Vec<bloodfold.Phase> {
+    [
+        .Construction(bloodfold.Construction {}),
+        .LocalSearch(bloodfold.LocalSearch { acceptor: .SimulatedAnnealing(bloodfold.Score.hard_soft(0, 1)) }),
+    ]
+}
+
+fn find_group(w: Week, name: str) -> i64 {
+    for g in 0..w.group_name.len() {
+        if w.group_name[g] == name { return g.to_i64() }
+    }
+    -1
+}
+
+/// `main [seconds] [class...]`: solves the week and prints the score, the constraint totals and
+/// the timetables of the named classes (default 7A and 12B).
+pub fn main() needs { std.sys.Stdio, std.sys.Env } {
+    let secs: u64 = 30
+    if std.sys.Env.arg(0) is .Some(a) { secs = std.num.parse_u64(a) ?? 30 }
+    let w = northfield()
+    print_line("${w.subject.len()} lessons, ${w.group_name.len()} classes, ${w.teacher_name.len()} teachers, ${w.room_name.len()} rooms, ${w.ts_day.len()} periods")
+    let m = model(w)
+    let s = initial(m, move w)
+    let cfg = bloodfold.SolverConfig<Week> { term: bloodfold.Termination.spent_seconds(secs), phases: phases() }
+    let r = bloodfold.solve(move m, move s, constraints(), cfg)
+    print_line("score ${r.score.to_text()} after ${r.stats.spent_ms} ms (${r.stats.moves} moves)")
+    for c in r.calc.cons {
+        if c.count > 0 { print_line("  ${c.name}: ${c.total.to_text()} (${c.count})") }
+    }
+    let shown: Vec<str> = []
+    let i: u64 = 1
+    while std.sys.Env.arg(i) is .Some(a) {
+        shown.push(a.clone())
+        i += 1
+    }
+    if shown.is_empty() { shown = ["7A", "12B"] }
+    for name in shown {
+        let g = find_group(r.sol.facts, name)
+        if g < 0 { continue }
+        print_line("")
+        print_line(grid(r.sol, g, false))
+    }
+}

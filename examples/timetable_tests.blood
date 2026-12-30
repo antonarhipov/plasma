@@ -1,0 +1,158 @@
+namespace bloodfold.examples.timetable_tests
+
+fn lessons_of(w: bloodfold.examples.timetable.Week, g: i64) -> i64 {
+    let c: i64 = 0
+    for x in w.group { if x == g { c += 1 } }
+    c
+}
+
+test "the curriculum gives every class its weekly hours" {
+    let w = bloodfold.examples.timetable.northfield()
+    assert w.subject.len() == 356
+    // Year 7 has 28 periods a week, year 9 the most with 32.
+    assert lessons_of(w, 0) == 28
+    assert lessons_of(w, 4) == 32
+    // One teacher per subject per class.
+    let seen: Map<(i64, i64), i64> = Map.new()
+    for e in 0..w.subject.len() {
+        let key = (w.group[e], w.subject[e])
+        if seen.lookup(key) is .Some(t) { assert t == w.teacher[e] } else { seen.insert(key, w.teacher[e]) }
+    }
+    // Twelve distinct class teachers, none of them off on Mondays.
+    let tutors: Set<i64> = Set.new()
+    for e in 0..w.subject.len() {
+        if w.subject[e] != bloodfold.examples.timetable.TUTOR { continue }
+        assert (w.teacher_off[w.teacher[e].to_u64()] & 1) == 0
+        let _ = tutors.insert(w.teacher[e])
+    }
+    assert tutors.len() == 12
+}
+
+test "network matches easy score on random moves" (seed: u64) {
+    let w = bloodfold.examples.timetable.northfield()
+    let m = bloodfold.examples.timetable.model(w)
+    let s = bloodfold.examples.timetable.initial(m, move w)
+    let r = std.rand.seeded(seed)
+    let n = s.count(bloodfold.examples.timetable.LESSON)
+    let nr = s.facts.room_name.len()
+    for e in 0..n {
+        let l = e.to_i64()
+        if s.is_pinned(bloodfold.examples.timetable.LESSON, l) || r.below(12) == 0 { continue }
+        s.assign(bloodfold.examples.timetable.V_TS, l, r.below(40).to_i64())
+        s.assign(bloodfold.examples.timetable.V_ROOM, l, r.below(nr).to_i64())
+    }
+    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.timetable.constraints())
+    assert d.score().without_init() == bloodfold.examples.timetable.easy_score(d.sol)
+    for _ in 0..400 {
+        let e = r.below(n).to_i64()
+        let k = r.below(4)
+        if k == 0 {
+            let _ = d.do_move(bloodfold.Move.swap(bloodfold.examples.timetable.LESSON, e, r.below(n).to_i64()))
+        } else if k == 1 {
+            let _ = d.do_move(bloodfold.Move.swap_var(bloodfold.examples.timetable.LESSON, e, r.below(n).to_i64(), bloodfold.examples.timetable.V_ROOM))
+        } else if k == 2 {
+            d.set(bloodfold.examples.timetable.V_TS, e, r.below(40).to_i64())
+        } else {
+            d.set(bloodfold.examples.timetable.V_ROOM, e, r.below(nr).to_i64())
+        }
+        assert d.score().without_init() == bloodfold.examples.timetable.easy_score(d.sol)
+    }
+}
+
+test "a room-only swap leaves the timeslots alone and undoes cleanly" {
+    let w = bloodfold.examples.timetable.northfield()
+    let m = bloodfold.examples.timetable.model(w)
+    let s = bloodfold.examples.timetable.initial(m, move w)
+    let ts = bloodfold.examples.timetable.V_TS
+    let room = bloodfold.examples.timetable.V_ROOM
+    s.assign(ts, 0, 3)
+    s.assign(room, 0, 0)
+    s.assign(ts, 1, 7)
+    s.assign(room, 1, 5)
+    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.timetable.constraints())
+    let before = d.score()
+    let mv = bloodfold.Move.swap_var(bloodfold.examples.timetable.LESSON, 0, 1, room)
+    assert d.is_doable(mv)
+    let undo = d.do_move(mv)
+    assert d.sol.val(ts, 0) == 3 && d.sol.val(ts, 1) == 7
+    assert d.sol.val(room, 0) == 5 && d.sol.val(room, 1) == 0
+    let _ = d.do_move(undo)
+    assert d.sol.val(room, 0) == 0 && d.sol.val(room, 1) == 5
+    assert d.score() == before
+    // Same room: nothing to swap.
+    assert !d.is_doable(bloodfold.Move.swap_var(bloodfold.examples.timetable.LESSON, 0, 0, room))
+}
+
+fn tutor_lesson(w: bloodfold.examples.timetable.Week, g: i64) -> i64 {
+    for e in 0..w.subject.len() {
+        if w.subject[e] == bloodfold.examples.timetable.TUTOR && w.group[e] == g { return e.to_i64() }
+    }
+    -1
+}
+
+test "constraint verifier on a hand-made Monday" {
+    let w = bloodfold.examples.timetable.northfield()
+    let m = bloodfold.examples.timetable.model(w)
+    let s = bloodfold.examples.timetable.initial(m, move w)
+    let ts = bloodfold.examples.timetable.V_TS
+    let room = bloodfold.examples.timetable.V_ROOM
+    // 7A's lessons: 0-4 Maths, 23-24 the Art double, 26 Ethics (Sam Cohen, off on Mondays).
+    // 7B's first Maths lesson is 27. Timeslot t is Monday period t + 1; R101 is 7A's homeroom.
+    assert s.facts.subject[23] == 11 && s.facts.unit[24] == 23
+    assert s.facts.teacher[26] == 19
+    s.assign(ts, 0, 3)
+    s.assign(room, 0, 0)
+    s.assign(ts, 1, 7)
+    s.assign(room, 1, 1)
+    s.assign(ts, 23, 4)
+    s.assign(room, 23, 20)
+    s.assign(ts, 24, 5)
+    s.assign(room, 24, 20)
+    s.assign(ts, 26, 1)
+    s.assign(room, 26, 0)
+    s.assign(ts, 27, 3)
+    s.assign(room, 27, 0)
+    let build: fn() -> bloodfold.Network<bloodfold.examples.timetable.Week> = bloodfold.examples.timetable.constraints
+    assert bloodfold.verify_constraint(m, build, "Room conflict", s).penalizes_by(1)
+    assert bloodfold.verify_constraint(m, build, "Class conflict", s).penalizes_by(0)
+    assert bloodfold.verify_constraint(m, build, "Teacher's day off", s).penalizes_by(1)
+    // Periods 5 and 6 sit either side of lunch.
+    assert bloodfold.verify_constraint(m, build, "Double lesson split", s).penalizes_by(1)
+    assert bloodfold.verify_constraint(m, build, "Double lesson in one room", s).penalizes_by(0)
+    // 7A: periods 1, 2, 4, 5, 6 and 8 leave 3 and 7 free; 7B: periods 1 and 4.
+    assert bloodfold.verify_constraint(m, build, "Free period for a class", s).penalizes_by(4)
+    // Two Maths lessons on Monday; the Art double counts once.
+    assert bloodfold.verify_constraint(m, build, "Subject twice in a day", s).penalizes_by(1)
+    assert bloodfold.verify_constraint(m, build, "Maths and English in the morning", s).penalizes_by(1)
+    assert bloodfold.verify_constraint(m, build, "Years 7 and 8 finish early", s).penalizes_by(1)
+    // Lesson 1 in R102, and 7B's lesson in R101.
+    assert bloodfold.verify_constraint(m, build, "Class in its homeroom", s).penalizes_by(2)
+    // Joining the Art halves across lunch fixes the split.
+    s.assign(ts, 24, 3)
+    assert bloodfold.verify_constraint(m, build, "Double lesson split", s).penalizes_by(0)
+}
+
+test "solves the week without hard conflicts, tutor periods untouched" {
+    let w = bloodfold.examples.timetable.northfield()
+    let m = bloodfold.examples.timetable.model(w)
+    let s = bloodfold.examples.timetable.initial(m, move w)
+    let cfg = bloodfold.SolverConfig<bloodfold.examples.timetable.Week> {
+        phases: bloodfold.examples.timetable.phases(),
+        term: bloodfold.Termination { steps: 20000 },
+    }
+    let r = bloodfold.solve(move m, move s, bloodfold.examples.timetable.constraints(), cfg)
+    assert r.score.is_feasible()
+    assert r.score.without_init() == bloodfold.examples.timetable.easy_score(r.sol)
+    for g in 0..12 {
+        let l = tutor_lesson(r.sol.facts, g.to_i64())
+        assert r.sol.val(bloodfold.examples.timetable.V_TS, l) == 0
+        assert r.sol.val(bloodfold.examples.timetable.V_ROOM, l) == g.to_i64()
+    }
+    // Every lesson sits in a room of its kind that seats the class.
+    let f = r.sol.facts
+    for e in 0..f.subject.len() {
+        let rm = r.sol.val(bloodfold.examples.timetable.V_ROOM, e.to_i64()).to_u64()
+        assert f.room_kind[rm] == f.subject_room[f.subject[e].to_u64()]
+        assert f.room_cap[rm] >= f.group_size[f.group[e].to_u64()]
+    }
+}
