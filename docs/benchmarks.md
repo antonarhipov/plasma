@@ -1,5 +1,51 @@
 # Benchmarks
 
+## Same work, both sides: speed
+
+Both solvers draw the same random numbers in the same places (`docs/parity.md`), so with a
+step limit instead of a time limit they do the same search, move for move. The final scores
+below are identical on both sides, and so are the move counts. Only the time differs, which
+makes this a controlled speed comparison of the solver engines and score calculation.
+
+Default phases (construction, then late acceptance), local search stopped after a step count.
+Apple M3 Max, one solver thread. Timefold 2.9.0 on Corretto 25.0.1 (default `PHASE_ASSERT`),
+bloodfold on Blood 0.0.25 `--release`. The machine had other work running (load 5 to 11), so
+the two sides ran interleaved, round by round, and the table shows the best of five rounds.
+"Warm" is the second solve in one JVM (`-Dreps=2`), after the JIT has compiled the hot code.
+"Cold" is a single solve in a fresh JVM, as a one-shot run would do it; add about 1.5 s for JVM
+start. Timefold's phase times and speeds come from its INFO log; bloodfold's construction time
+comes from a construction-only run (it is deterministic too).
+
+| problem | steps | final score (both) | Timefold LS, warm | bloodfold LS | LS ratio | Timefold solve, cold / warm | bloodfold solve |
+|---|---|---|---|---|---|---|---|
+| School, 400 lessons | 100,000 | 0hard/-892soft | 7.16 s (132k moves/s) | 7.10 s (133k moves/s) | 1.0x | 9.4 s / 7.8 s | 7.4 s |
+| Employees, 84 shifts | 50,000 | 0hard/0medium/-67soft | 6.36 s (90k moves/s) | 2.06 s (278k moves/s) | bloodfold 3.1x | 8.4 s / 6.4 s | 2.1 s |
+| Routing, 8 x 120 | 30,000 | 0hard/-1934soft | 9.93 s (179k moves/s) | 13.56 s (131k moves/s) | Timefold 1.37x | 11.1 s / 10.0 s | 13.6 s |
+
+What it says:
+
+- **Basic variables, joins:** school timetabling is a tie in local search. Bloodfold's
+  construction is about twice as fast (300 ms vs 670 ms warm), so it wins the solve by a little.
+- **Group-by heavy scoring:** employees is where bloodfold pulls ahead. Its consecutive-runs
+  and load-balance collectors are native; the Java side builds load balance from two `groupBy`
+  stages (Timefold's own `loadBalance` reports a square root, so it can't be used for the same
+  score). Part of the 3x is that modelling difference, not the engine.
+- **List variables:** routing is Timefold's. Its list moves and list shadow updates are about
+  37% faster. That is the place to profile next (the release binary has no symbols yet).
+- **Load hurts the JVM more:** at load 13 to 20, Timefold took 14.4 s on the employees run and
+  bloodfold 2.3 to 2.9 s; Timefold's JIT and GC threads compete with the other work.
+
+Run them (`bench/java` built as below):
+
+```
+java -Dreps=2 -Dorg.slf4j.simpleLogger.defaultLogLevel=info -cp target/classes:$(cat cp.txt) bench.SchoolBench 600 - - ls 100000
+blood run --release bloodfold.bench.main -- 600 - - ls 100000
+java -Dreps=2 -Dorg.slf4j.simpleLogger.defaultLogLevel=info -cp target/classes:$(cat cp.txt) bench.EmployeeBench 600 - 1 ls 30 14 50000
+blood run --release bloodfold.bench.employees.main -- 600 - 1 ls 30 14 50000
+java -Dreps=2 -Dorg.slf4j.simpleLogger.defaultLogLevel=info -cp target/classes:$(cat cp.txt) bench.VrpBench 600 - 1 ls 8 120 30000
+blood run --release bloodfold.bench.vrp.main -- 600 - 1 ls 8 120 30000
+```
+
 ## School timetabling vs Timefold Solver 2.9.0
 
 Same generated problem in both (5 days x 10 timeslots, 10 rooms, 400 lessons, 40 teachers,

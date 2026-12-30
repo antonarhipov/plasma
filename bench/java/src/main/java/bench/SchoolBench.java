@@ -158,6 +158,13 @@ public class SchoolBench {
                     .withTerminationConfig(new TerminationConfig().withStepCountLimit(args.length > 4 ? Integer.parseInt(args[4]) : 1000));
             cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
         }
+        // -Dreps=N: solve N fresh copies in one JVM (later runs show warm, JIT-compiled speed).
+        int reps = Integer.getInteger("reps", 1);
+        for (int rep = 1; rep < reps; rep++) {
+            long w0 = System.nanoTime();
+            Timetable warm = SolverFactory.<Timetable>create(cfg).buildSolver().solve(generate(5, 10, 10, 400, 40, 20, 1));
+            System.out.println("run " + rep + ": " + warm.score + " in " + (System.nanoTime() - w0) / 1_000_000 + " ms");
+        }
         var solver = SolverFactory.<Timetable>create(cfg).buildSolver();
         long t0 = System.nanoTime();
         Timetable best = solver.solve(problem);

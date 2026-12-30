@@ -339,6 +339,13 @@ public class EmployeeBench {
                     .withExhaustiveSearchType(ai.timefold.solver.core.config.exhaustivesearch.ExhaustiveSearchType.valueOf(args[3].substring(3)));
             cfg.setPhaseConfigList(List.of(ex));
         }
+        // -Dreps=N: solve N fresh copies in one JVM (later runs show warm, JIT-compiled speed).
+        int reps = Integer.getInteger("reps", 1);
+        for (int rep = 1; rep < reps; rep++) {
+            long w0 = System.nanoTime();
+            Roster warm = SolverFactory.<Roster>create(cfg).buildSolver().solve(generate(ne, nd, seed));
+            System.out.println("run " + rep + ": " + warm.score + " in " + (System.nanoTime() - w0) / 1_000_000 + " ms");
+        }
         var solver = SolverFactory.<Roster>create(cfg).buildSolver();
         long t0 = System.nanoTime();
         Roster best = solver.solve(problem);

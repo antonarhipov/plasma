@@ -174,7 +174,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let r = bloodfold.solve(move m, move s, move net, cfg)
     let ms = std.num.max(r.stats.spent_ms, 1)
     print_line("score ${r.score.to_text()}")
-    print_line("steps ${r.stats.steps}")
+    print_line("spent ${r.stats.spent_ms} ms, steps ${r.stats.steps}, moves ${r.stats.moves}")
     print_line("moves/s ${r.stats.moves * 1000 / ms}")
     if dump {
         for e in 0..r.sol.count(bloodfold.examples.employees.SHIFT) {

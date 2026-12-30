@@ -234,6 +234,13 @@ public class VrpBench {
                     .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
             cfg.setPhaseConfigList(List.of(ch, ls));
         }
+        // -Dreps=N: solve N fresh copies in one JVM (later runs show warm, JIT-compiled speed).
+        int reps = Integer.getInteger("reps", 1);
+        for (int rep = 1; rep < reps; rep++) {
+            long w0 = System.nanoTime();
+            Plan warm = SolverFactory.<Plan>create(cfg).buildSolver().solve(generate(nv, nc, seed));
+            System.out.println("run " + rep + ": " + warm.score + " in " + (System.nanoTime() - w0) / 1_000_000 + " ms");
+        }
         var solver = SolverFactory.<Plan>create(cfg).buildSolver();
         long t0 = System.nanoTime();
         Plan best = solver.solve(problem);
