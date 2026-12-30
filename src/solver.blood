@@ -118,6 +118,7 @@ pub struct Run<S> {
     corruptions: u64,
     note: str,
     on_best: Option<fn(Sol<S>, Score)>,
+    stop: Option<std.tasks.CancelSource>,
 }
 
 fn now() -> u64 { std.perf.now_ns() }
@@ -127,6 +128,9 @@ fn Run.terminated<S>(r: Run<S>, calcs: u64) -> bool {
 }
 
 fn phase_done<S>(mut r: Run<S>, t: Termination, mut p: Progress, calcs: u64) -> bool {
+    if r.stop is .Some(c) {
+        if c.is_cancelled() { return true }
+    }
     let n = now()
     if r.term.reached(r.p, n, calcs) || t.reached(p, n, calcs) { return true }
     r.p.diminished(r.term, n) || p.diminished(t, n)
@@ -185,6 +189,16 @@ fn Run.evaluate<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, mut d: Direc
 
 /// Solves from the given solution (already-assigned variables are kept as a starting point).
 pub fn solve<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C, cfg: SolverConfig<S>) -> Solved<S, C> from { model, sol, calc } {
+    run_solver(move model, move sol, move calc, cfg, .None)
+}
+
+/// Like `solve`, and stops early once `stop` is cancelled from another task (Timefold's
+/// `terminateEarly`). The best solution found so far is returned.
+pub fn solve_stoppable<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C, cfg: SolverConfig<S>, stop: std.tasks.CancelSource) -> Solved<S, C> from { model, sol, calc } {
+    run_solver(move model, move sol, move calc, cfg, .Some(stop.share()))
+}
+
+fn run_solver<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C, cfg: SolverConfig<S>, move stop: Option<std.tasks.CancelSource>) -> Solved<S, C> from { model, sol, calc } {
     let d = Director.new(move model, move sol, move calc)
     let start = d.score()
     let r = Run<S> {
@@ -198,6 +212,7 @@ pub fn solve<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move ca
         corruptions: 0,
         note: "",
         on_best: cfg.on_best,
+        stop: move stop,
     }
     if r.on_best is .Some(f) { f(d.sol, start) }
     let phases = if cfg.phases.is_empty() { default_phases() } else { cfg.phases.clone() }
@@ -225,7 +240,11 @@ pub fn solve<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move ca
         corruptions: r.corruptions,
         best: r.best,
     }
-    let note = r.note.clone()
+    let Run { note, stop, .. } = move r
+    match move stop {
+        .Some(c) => std.tasks.CancelSource.close(move c),
+        .None => {},
+    }
     let Director { model, sol, calc, .. } = move d
     Solved<S, C> { model, sol, calc, score, stats, corruption_note: note }
 }

@@ -32,7 +32,8 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
   score calculation count, best score limit, feasible, diminished returns; OR / AND.
 - **Environment modes**: reproducible (seeded), phase assert, step assert, full assert (incremental
   vs full recalculation after each move, and undo checks).
-- **Solving**: best solution callback, warm starts from partial solutions, real-time planning
+- **Solving**: early termination from another task (`solve_stoppable` with a
+  `std.tasks.CancelSource`), best solution callback, warm starts from partial solutions, real-time planning
   (`Model.resize_class` + `Sol.resize` + pinning), parallel independent solves with
   `std.tasks.par_map`, a benchmarker with a text report.
 - **Explanation and testing**: per-constraint totals, matches with justifications (tuples),
@@ -54,9 +55,9 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
 
 ## Not yet
 
-- Generic `SolverManager` with job ids and asynchronous problem changes (Blood's ownership
-  checker rejects the generic parallel version; concrete `par_map` works, see
-  `src/solver_tests.blood`). No early termination from another thread.
+- A `SolverManager` type with job ids and queued problem changes. The pieces exist (fork a
+  `solve_stoppable`, cancel it, `resize` and re-solve), but a generic manager over `S` is
+  refused by Blood's ownership checker (`S` is not provably shareable across tasks).
 - Shadow variables on list owners (e.g. a vehicle's total load as a shadow); use `group_by`.
 - k-opt beyond 2-opt; sorted or probabilistic entity selection inside local search.
 - Inverse relation shadow variables for basic variables (join instead).

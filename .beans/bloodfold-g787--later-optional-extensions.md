@@ -13,6 +13,6 @@ blocked_by:
 
 Not needed for scheduling or timetabling. Revisit after Phase 3.
 
-- [ ] List variables and list moves (routing)
+- [x] List variables and list moves (routing)
 - [ ] Compile-time constraint network (if Phase 2 shipped the interpreted one)
-- [ ] Benchmark harness
+- [x] Benchmark harness

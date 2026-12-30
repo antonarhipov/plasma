@@ -182,3 +182,31 @@ test "benchmark two configurations" {
 }
 
 fn queens_calc() -> bloodfold.EasyCalc<Queens> { bloodfold.EasyCalc.new(conflicts) }
+
+/// Solves 40 queens for up to a minute unless `stop` is cancelled; returns (spent ms, score ok).
+fn stoppable_queens(stop: std.tasks.CancelSource) -> (u64, bool) {
+    let m = queens_model(40)
+    let s = bloodfold.Sol.new(m, Queens { n: 40 })
+    // An unreachable score so only the time limit or the stop ends the run.
+    let cfg = bloodfold.SolverConfig<Queens> { term: bloodfold.Termination { spent_ms: 60000, best_score: .Some(bloodfold.Score.simple(1)) } }
+    let r = bloodfold.solve_stoppable(move m, move s, bloodfold.EasyCalc.new(conflicts), cfg, stop)
+    (r.stats.spent_ms, r.score == r.stats.best && r.score.is_initialized())
+}
+
+test "another task stops a running solve early" {
+    provide { std.tasks.PoolTasks } {
+        let src = std.tasks.CancelSource.new()
+        let mine = src.share()
+        let out = scope {
+            let t = fork { stoppable_queens(src) }
+            std.tasks.sleep(std.time.millis(300)) ?? ()
+            mine.cancel()
+            t.join_ok()
+        }
+        std.tasks.CancelSource.close(move mine)
+        std.tasks.CancelSource.close(move src)
+        assert out.0 >= 200
+        assert out.0 < 10000
+        assert out.1
+    }
+}
