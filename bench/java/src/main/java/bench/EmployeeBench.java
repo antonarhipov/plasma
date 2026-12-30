@@ -127,9 +127,14 @@ public class EmployeeBench {
                              ConstraintCollectors.sum((Integer e, Long c) -> c),
                              ConstraintCollectors.countBi())
                     .penalize(soft, (sq, sum, n) -> n * sq - sum * sum).asConstraint("Balance shifts"),
+                f.forEach(Shift.class).filter(s -> TIE_BREAK)
+                    .penalize(soft, s -> (int) (((long) (s.id * 100 + s.employee.id()) * 2654435761L) % 4294967296L % 1000003)).asConstraint("Tie break"),
             };
         }
     }
+
+    /** Adds the tie-break constraint (bench arg 7 {@code tb}), as bench/employee_bench.blood. */
+    static boolean TIE_BREAK = false;
 
     // SplitMix64, as std.rand in Blood.
     static long state;
@@ -183,6 +188,7 @@ public class EmployeeBench {
         long seed = args.length > 2 ? Long.parseLong(args[2]) : 1;
         int ne = args.length > 4 ? Integer.parseInt(args[4]) : 30;
         int nd = args.length > 5 ? Integer.parseInt(args[5]) : 14;
+        TIE_BREAK = args.length > 7 && args[7].equals("tb");
         Roster problem = generate(ne, nd, seed);
         System.out.println("skills checksum " + problem.employees.stream().mapToInt(Employee::skills).sum()
                 + ", shift skill checksum " + problem.shifts.stream().mapToInt(s -> s.skill).sum());
@@ -261,6 +267,24 @@ public class EmployeeBench {
             var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig();
             if (!type.equals("DEFAULT")) ch.setConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.valueOf(type));
             cfg.setPhaseConfigList(List.of(ch));
+        }
+        if (args.length > 3 && args[3].startsWith("acc:")) {
+            // One acceptor with its defaults; first accepted move wins; change and swap, ORIGINAL.
+            var type = ai.timefold.solver.core.config.localsearch.decider.acceptor.AcceptorType.valueOf(args[3].substring(4));
+            var change = new ai.timefold.solver.core.config.heuristic.selector.move.generic.ChangeMoveSelectorConfig();
+            change.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+            var swap = new ai.timefold.solver.core.config.heuristic.selector.move.generic.SwapMoveSelectorConfig();
+            swap.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+            var union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(change, swap);
+            union.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig().withMoveSelectorConfig(union)
+                    .withAcceptorConfig(new ai.timefold.solver.core.config.localsearch.decider.acceptor.LocalSearchAcceptorConfig()
+                            .withAcceptorTypeList(List.of(type)))
+                    .withForagerConfig(new ai.timefold.solver.core.config.localsearch.decider.forager.LocalSearchForagerConfig()
+                            .withAcceptedCountLimit(Integer.MAX_VALUE));
+            if (args.length > 6) ls.setTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
+            cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
+            cfg.setEnablePreviewFeatureSet(java.util.Set.of(ai.timefold.solver.core.config.solver.PreviewFeature.DIVERSIFIED_LATE_ACCEPTANCE));
         }
         if (args.length > 3 && args[3].equals("rr")) {
             // Ruin and recreate only (default 5 to 20 entities), default late acceptance.

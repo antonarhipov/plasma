@@ -621,7 +621,8 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
     let sels: Vec<Selector> = if ls.selectors.is_empty() { default_selectors(d.model) } else { ls.selectors.clone() }
     let mv = Movable.ordered(d, ls.order)
     let ordered = ls.order != .Random
-    let acc = AcceptorState.new(ls.acceptor, step_score)
+    // Acceptors start from the best score, as Timefold's phaseStarted.
+    let acc = AcceptorState.new(ls.acceptor, r.best)
     let limit = std.num.max(ls.accepted_count_limit, 1)
     // Ends a step that found nothing acceptable, so termination gets checked.
     let max_selected: u64 = if limit > std.u64.MAX / 100 { std.u64.MAX } else { std.num.max(limit * 100, 10000) }
@@ -679,8 +680,8 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
         let keys = acc.step_keys(d, w.0)
         let undo = d.do_move(w.0)
         step_score = d.score()
-        acc.step_ended(keys, undo, step_score)
         r.step_done(mut p, d, step_score)
+        acc.step_ended(keys, undo, step_score, r.best)
         if r.env == .StepAssert { check_score(mut r, mut d, "local search step") }
     }
 }

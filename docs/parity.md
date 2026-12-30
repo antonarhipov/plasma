@@ -138,6 +138,21 @@ cheapest insertion construct the same solution as Timefold on all three. Tabu se
 warm start (whole neighbourhood, pinned shifts excluded) accepts the same number of moves at
 every step until the first tie.
 
+Acceptors (bench `acc:<TYPE>` with Timefold's defaults: whole neighbourhood, ORIGINAL change
+and swap). To get past the random pick among tied moves, both sides add the same tie-break
+constraint (bench arg `tb`: a multiplicative hash of shift and employee). Hill climbing, late
+acceptance (400), diversified late acceptance (5, a preview feature in Timefold), great deluge
+(5e-8) and step counting hill climbing (400) end in the same solution as Timefold after 30
+and 100 steps. Their traces agree until the local optimum, where neutral moves tie. Porting
+Timefold 2.x semantics took these changes:
+
+- Late acceptance resets its buffer to the new best when a new best changes a non-dominated
+  level (every level but the softest; bendable: the hard levels), as Timefold's score buffer.
+- Diversified late acceptance updates its late scores on every evaluated move.
+- Great deluge accepts at or above the water level or strictly above the last step, and the
+  water is the starting best plus |best| times the summed ratio, with no cap at zero.
+- Every acceptor starts from the best score, as Timefold's `phaseStarted`.
+
 Score explanation: Timefold 2.x CE refuses `SolutionManager.analyze()` ("A commercial feature
 'Score analysis' was requested"), so constraint analysis and indictments are now Enterprise
 features there, and bloodfold's `matches`, `indictments` and `summary` go beyond CE 2.x. What

@@ -61,7 +61,8 @@ test "every acceptor solves 8 queens" {
         .DiversifiedLateAcceptance(5),
         .SimulatedAnnealing(bloodfold.Score.simple(2)),
         bloodfold.Acceptor.tabu(3),
-        .GreatDeluge(0.01),
+        // The water reaches zero after 1 / ratio steps, and from then on only improving moves pass.
+        .GreatDeluge(0.0005),
         .StepCountingHillClimbing(20),
     ]
     for a in acceptors {

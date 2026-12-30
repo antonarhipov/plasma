@@ -78,6 +78,14 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let ls_steps: u64 = 0
     if std.sys.Env.arg(6) is .Some(a) { ls_steps = std.num.parse_u64(a) ?? 0 }
     let rr = ch_arg == "rr"
+    // `acc:<TYPE>`: one acceptor with Timefold's defaults, first accepted move wins, change and
+    // swap in original order.
+    let accm = std.text.starts_with(ch_arg, "acc:")
+    let acceptor: bloodfold.Acceptor = if ch_arg == "acc:HILL_CLIMBING" { .HillClimbing }
+        else if ch_arg == "acc:DIVERSIFIED_LATE_ACCEPTANCE" { .DiversifiedLateAcceptance(5) }
+        else if ch_arg == "acc:GREAT_DELUGE" { .GreatDeluge(0.00000005) }
+        else if ch_arg == "acc:STEP_COUNTING_HILL_CLIMBING" { .StepCountingHillClimbing(400) }
+        else { .LateAcceptance(400) }
     let pillar = ch_arg == "tabu-pillar"
     let tabu = ch_arg == "tabu" || pillar
     let sels: Vec<bloodfold.Selector> = if pillar {
@@ -100,6 +108,16 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                 term: bloodfold.Termination { steps: ls_steps },
             }),
         ]
+    } else if accm {
+        [
+            .Construction(bloodfold.Construction {}),
+            .LocalSearch(bloodfold.LocalSearch {
+                acceptor,
+                accepted_count_limit: std.u64.MAX,
+                order: .Original,
+                term: bloodfold.Termination { steps: ls_steps },
+            }),
+        ]
     } else if rr {
         // Ruin and recreate only (Timefold defaults: 5 to 20 shifts), late acceptance.
         [
@@ -114,7 +132,15 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     else if ch_arg == "ex:BRANCH_AND_BOUND" { [.Exhaustive(bloodfold.Exhaustive {})] }
     else { [] }
     let cfg = bloodfold.SolverConfig<bloodfold.examples.employees.Staff> { term: bloodfold.Termination.spent_seconds(secs), phases }
-    let r = bloodfold.solve(move m, move s, bloodfold.examples.employees.constraints(), cfg)
+    // Arg 7 `tb` adds a tie-break constraint (same on the Java side), so nearly every move scores
+    // differently and traces can be compared past the random pick among tied moves.
+    let tb = if std.sys.Env.arg(7) is .Some(a) { a == "tb" } else { false }
+    let net = bloodfold.examples.employees.constraints()
+    if tb {
+        let sh = net.for_each(bloodfold.examples.employees.SHIFT)
+        let _ = net.penalize_by(sh, "Tie break", bloodfold.Score.hard_medium_soft(0, 0, 1), tie_break)
+    }
+    let r = bloodfold.solve(move m, move s, move net, cfg)
     let ms = std.num.max(r.stats.spent_ms, 1)
     print_line("score ${r.score.to_text()}")
     print_line("moves/s ${r.stats.moves * 1000 / ms}")
@@ -187,4 +213,11 @@ fn employee_strength(s: bloodfold.Sol<bloodfold.examples.employees.Staff>, x: i6
         if (k >> b.to_i64()) & 1 == 1 { n += 1 }
     }
     n
+}
+
+fn tie_break(s: bloodfold.Sol<bloodfold.examples.employees.Staff>, t: bloodfold.Tuple) -> i64 {
+    // A multiplicative hash of (shift, employee): no linear or quadratic structure, so
+    // swaps and pairs of swaps don't cancel out.
+    let k = t.a() * 100 + s.val(bloodfold.examples.employees.V_EMP, t.a())
+    (k * 2654435761) % 4294967296 % 1000003
 }
