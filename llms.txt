@@ -1,0 +1,24 @@
+# Plasma
+
+> Plasma is a constraint solver library for the Blood programming language (https://blood-lang.org/), for planning problems such as employee shift scheduling, school timetabling and vehicle routing. It reproduces the core of Timefold Solver Community Edition: planning entities and variables, incremental Constraint Streams, construction heuristics, local search and score explanation. Requires Blood 0.0.25. Install with `blood pkg add github:antonarhipov/plasma@v0.1.0 --caps .Scheduler`.
+
+Everything is in the `plasma` namespace. A program defines a facts struct (objects as indices), a `plasma.Model` (entities, facts, variables), constraint accessors as named functions `fn(plasma.Sol<S>, plasma.Tuple) -> i64` (Blood's stored functions can't capture), a `plasma.Network<S>` of constraints, and calls `plasma.solve`. Always set a termination.
+
+## Docs
+
+- [Agent skill](https://raw.githubusercontent.com/antonarhipov/plasma/main/skills/plasma/SKILL.md): rules, API cheat sheet, verification steps and common errors; read this before writing code
+- [Guide](https://raw.githubusercontent.com/antonarhipov/plasma/main/docs/guide.md): install, a first solver, modelling, constraints, solving, explaining, testing, live and parallel solving, troubleshooting
+- [API reference](https://raw.githubusercontent.com/antonarhipov/plasma/main/docs/api.md): every public function and type with its doc comment, generated from the source
+- [Quickstart template](https://github.com/antonarhipov/plasma/tree/main/templates/quickstart): a complete package (school timetable with tests) to copy
+
+## Examples
+
+- [School timetabling, realistic](https://raw.githubusercontent.com/antonarhipov/plasma/main/examples/timetable.blood): curriculum, specialist rooms, double lessons, part-time teachers, pinned lessons, group-by constraints, simulated annealing
+- [School timetabling, Timefold quickstart constraints](https://raw.githubusercontent.com/antonarhipov/plasma/main/examples/school.blood): uses `@derive(plasma.Domain)`
+- [Employee scheduling](https://raw.githubusercontent.com/antonarhipov/plasma/main/examples/employees.blood): nullable variable, exists, consecutive runs, load balance
+- [Vehicle routing](https://raw.githubusercontent.com/antonarhipov/plasma/main/examples/vrp.blood): list variable with cascading shadow variables
+
+## Optional
+
+- [Parity with Timefold](https://raw.githubusercontent.com/antonarhipov/plasma/main/docs/parity.md): what matches Timefold 2.9.0 and what doesn't
+- [Benchmarks](https://raw.githubusercontent.com/antonarhipov/plasma/main/docs/benchmarks.md) and [reports](https://github.com/antonarhipov/plasma/tree/main/bench/reports): speed and memory against Timefold

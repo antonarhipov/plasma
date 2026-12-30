@@ -1,0 +1,94 @@
+/// A tiny school timetable: put each lesson in a timeslot and a room.
+namespace timetable
+
+/// The problem facts. Plasma models everything as indices: lesson i is taught by
+/// teacher `lesson_teacher[i]` to group `lesson_group[i]`.
+pub struct School {
+    timeslots: Vec<str>,
+    rooms: Vec<str>,
+    teachers: Vec<str>,
+    groups: Vec<str>,
+    lesson_subject: Vec<str>,
+    lesson_teacher: Vec<i64>,
+    lesson_group: Vec<i64>,
+}
+
+// Class and variable ids, in the order the model declares them.
+pub const LESSON: u32 = 0
+pub const TIMESLOT: u32 = 1
+pub const ROOM: u32 = 2
+pub const V_TIMESLOT: u32 = 0
+pub const V_ROOM: u32 = 1
+
+pub fn school() -> School {
+    School {
+        timeslots: ["Mon 08:30", "Mon 09:30", "Mon 10:30", "Tue 08:30", "Tue 09:30", "Tue 10:30"],
+        rooms: ["Room A", "Room B"],
+        teachers: ["Turing", "Curie", "Darwin"],
+        groups: ["9th grade", "10th grade"],
+        lesson_subject: ["Math", "Math", "Physics", "Biology", "Math", "Math", "Physics", "Biology", "History", "History"],
+        lesson_teacher: [0, 0, 1, 2, 0, 0, 1, 2, 2, 2],
+        lesson_group: [0, 0, 0, 0, 1, 1, 1, 1, 0, 1],
+    }
+}
+
+/// Lessons are planning entities with two planning variables; timeslots and rooms are facts.
+pub fn model(s: School) -> plasma.Model<School> {
+    let m = plasma.Model.new<School>()
+    let _ = m.entity("Lesson", s.lesson_subject.len())
+    let _ = m.fact("Timeslot", s.timeslots.len())
+    let _ = m.fact("Room", s.rooms.len())
+    let _ = m.var("timeslot", LESSON, TIMESLOT)
+    let _ = m.var("room", LESSON, ROOM)
+    m
+}
+
+// Constraints read the solution through plain functions of (solution, tuple).
+// `t.a()` is the tuple's first element: here, a lesson index.
+fn timeslot(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.val(V_TIMESLOT, t.a()) }
+fn room(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.val(V_ROOM, t.a()) }
+fn teacher(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.facts.lesson_teacher[t.a().to_u64()] }
+fn group(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.facts.lesson_group[t.a().to_u64()] }
+fn different_rooms(s: plasma.Sol<School>, t: plasma.Tuple) -> bool { s.val(V_ROOM, t.a()) != s.val(V_ROOM, t.b()) }
+
+pub fn constraints() -> plasma.Network<School> {
+    let n = plasma.Network.new<School>(.HardSoft)
+    let hard = plasma.Score.hard_soft(1, 0)
+    let soft = plasma.Score.hard_soft(0, 1)
+    let same_slot = plasma.Joiner.equal(timeslot, timeslot)
+
+    let rc = n.for_each_unique_pair(LESSON, [same_slot, plasma.Joiner.equal(room, room)])
+    let _ = n.penalize(rc, "Room conflict", hard)
+    let tc = n.for_each_unique_pair(LESSON, [same_slot, plasma.Joiner.equal(teacher, teacher)])
+    let _ = n.penalize(tc, "Teacher conflict", hard)
+    let gc = n.for_each_unique_pair(LESSON, [same_slot, plasma.Joiner.equal(group, group)])
+    let _ = n.penalize(gc, "Group conflict", hard)
+
+    let same_teacher = n.for_each_unique_pair(LESSON, [plasma.Joiner.equal(teacher, teacher)])
+    let _ = n.penalize(n.filter(same_teacher, different_rooms), "Teacher room stability", soft)
+    n
+}
+
+fn print_line(s: str) needs { std.sys.Stdio } {
+    let line = s.clone()
+    line.push("\n")
+    let _ = std.sys.Stdio.write_out(line) ?? ()
+}
+
+pub fn main() needs { std.sys.Stdio } {
+    let f = school()
+    let m = model(f)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<School> { term: plasma.Termination.spent_seconds(2) }
+    let r = plasma.solve(move m, move s, constraints(), cfg)
+
+    print_line("Score: ${r.score.to_text()}")
+    let f = r.sol.facts
+    for e in 0..f.lesson_subject.len() {
+        let l = e.to_i64()
+        let ts = f.timeslots[r.sol.val(V_TIMESLOT, l).to_u64()]
+        let rm = f.rooms[r.sol.val(V_ROOM, l).to_u64()]
+        print_line("${ts}  ${rm}  ${f.lesson_subject[e]} (${f.teachers[f.lesson_teacher[e].to_u64()]}, ${f.groups[f.lesson_group[e].to_u64()]})")
+    }
+    print_line(r.calc.summary(3))
+}

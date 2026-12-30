@@ -1,100 +1,103 @@
 # Plasma
 
 A constraint solver for planning problems (shift scheduling, school timetabling, vehicle
-routing) written in [Blood](https://blood-lang.org/). It reproduces the core of
+routing) written in [Blood](https://blood-lang.org/). You describe what a good plan looks
+like; Plasma searches for one. It reproduces the core of
 [Timefold Solver](https://github.com/TimefoldAI/timefold-solver) Community Edition: planning
 entities and variables, incremental Constraint Streams, construction heuristics, local search,
 exhaustive search and score explanation.
 
-Status: early, pre-1.0, on a pre-alpha language (Blood 0.0.25). See [docs/parity.md](docs/parity.md)
-for what matches Timefold and what doesn't, and [docs/benchmarks.md](docs/benchmarks.md) for
-head-to-head runs against Timefold 2.9.0.
+Status: early, pre-1.0, on a pre-alpha language (Blood 0.0.25).
+
+## Install
+
+Blood has no package registry; libraries are Git tags. In your package:
+
+```sh
+blood pkg add github:antonarhipov/plasma@v0.1.0 --caps .Scheduler
+blood pkg lock
+```
+
+Pin the toolchain Plasma is built with, `toolchain: "0.0.25"`, in your `package.blood`.
+`.Scheduler` is the only host access Plasma asks for (`SolverManager` runs jobs on the task
+pool); it never touches files, network, clock or environment. Or start from
+[`templates/quickstart`](templates/quickstart), a complete package with tests.
+
+## A taste
+
+A school timetable: lessons get a timeslot and a room, and no room, teacher or grade is double
+booked. From the [quickstart](templates/quickstart/timetable.blood):
+
+```blood
+pub fn model(s: School) -> plasma.Model<School> {
+    let m = plasma.Model.new<School>()
+    let _ = m.entity("Lesson", s.lesson_subject.len())
+    let _ = m.fact("Timeslot", s.timeslots.len())
+    let _ = m.fact("Room", s.rooms.len())
+    let _ = m.var("timeslot", LESSON, TIMESLOT)
+    let _ = m.var("room", LESSON, ROOM)
+    m
+}
+
+fn timeslot(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.val(V_TIMESLOT, t.a()) }
+fn room(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.val(V_ROOM, t.a()) }
+fn teacher(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.facts.lesson_teacher[t.a().to_u64()] }
+
+pub fn constraints() -> plasma.Network<School> {
+    let n = plasma.Network.new<School>(.HardSoft)
+    let same_slot = plasma.Joiner.equal(timeslot, timeslot)
+    let rc = n.for_each_unique_pair(LESSON, [same_slot, plasma.Joiner.equal(room, room)])
+    let _ = n.penalize(rc, "Room conflict", plasma.Score.hard_soft(1, 0))
+    let tc = n.for_each_unique_pair(LESSON, [same_slot, plasma.Joiner.equal(teacher, teacher)])
+    let _ = n.penalize(tc, "Teacher conflict", plasma.Score.hard_soft(1, 0))
+    n
+}
+
+pub fn main() needs { std.sys.Stdio } {
+    let f = school()
+    let m = model(f)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<School> { term: plasma.Termination.spent_seconds(2) }
+    let r = plasma.solve(move m, move s, constraints(), cfg)
+    let _ = std.sys.Stdio.write_out("${r.score.to_text()}\n${r.calc.summary(3)}") ?? ()
+}
+```
+
+## Documentation
+
+- [Guide](docs/guide.md): install, a first solver, modelling, constraints, solving, explaining
+  and testing scores, live and parallel solving, coming from Timefold, troubleshooting.
+- [API reference](docs/api.md): every public function and type, generated from the source
+  (`python3 -I docs/gen_api.py`).
+- For AI agents: [`llms.txt`](llms.txt) is the index, and [`skills/plasma`](skills/plasma/SKILL.md)
+  is a skill to load (or copy into your project's skills folder) before writing code that uses
+  Plasma.
+- Examples: [a realistic school week](examples/timetable.blood) (curriculum for twelve classes,
+  specialist rooms, double lessons, part-time staff, pinned tutor periods;
+  `blood run --release plasma.examples.timetable.main -- 30 7A`),
+  [school timetabling](examples/school.blood) (the Timefold quickstart's constraints),
+  [employee scheduling](examples/employees.blood), [vehicle routing](examples/vrp.blood).
+- [Parity with Timefold](docs/parity.md): with the same seed and a step limit, Plasma ends on
+  the same solution as Timefold 2.9.0.
+
+## Performance
 
 Speed, on the same search as Timefold (both make the same moves and reach the same score), from
 the [latest report](bench/reports/2026-12-30-speed.md): even on school timetabling, 3.1x faster
 on employee scheduling, 1.38x slower on vehicle routing. Memory, from the
 [memory report](bench/reports/2026-12-30-memory.md): 2.4 to 9.6 MB per solve against Timefold's
 256 to 319 MB at its smallest workable heap (about 560 MB at default settings). Reports live in
-[bench/reports](bench/reports); `bench/compare.sh` and `bench/memory.sh` produce new ones.
-
-## A taste
-
-```blood
-pub struct School { teacher: Vec<i64>, rooms: u64, /* ... */ }
-
-const LESSON: u32 = 0
-const TIMESLOT: u32 = 1
-const ROOM: u32 = 2
-const V_TS: u32 = 0
-const V_ROOM: u32 = 1
-
-fn model(s: School) -> plasma.Model<School> {
-    let m = plasma.Model.new<School>()
-    let _ = m.entity("Lesson", s.teacher.len())
-    let _ = m.fact("Timeslot", 50)
-    let _ = m.fact("Room", s.rooms)
-    let _ = m.var("timeslot", LESSON, TIMESLOT)
-    let _ = m.var("room", LESSON, ROOM)
-    m
-}
-
-fn ts(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.val(V_TS, t.a()) }
-fn room(s: plasma.Sol<School>, t: plasma.Tuple) -> i64 { s.val(V_ROOM, t.a()) }
-
-fn constraints() -> plasma.Network<School> {
-    let n = plasma.Network.new<School>(.HardSoft)
-    let rc = n.for_each_unique_pair(LESSON, [plasma.Joiner.equal(ts, ts), plasma.Joiner.equal(room, room)])
-    let _ = n.penalize(rc, "Room conflict", plasma.Score.hard_soft(1, 0))
-    n
-}
-
-test "solve" {
-    let f = School { /* ... */ }
-    let m = model(f)
-    let s = plasma.Sol.new(m, move f)
-    let cfg = plasma.SolverConfig<School> { term: plasma.Termination.spent_seconds(10) }
-    let r = plasma.solve(move m, move s, constraints(), cfg)
-    assert r.score.is_feasible()
-}
-```
-
-Full examples: [school timetabling](examples/school.blood) (the Timefold quickstart's
-constraints on generated data), [a realistic school week](examples/timetable.blood) (a
-curriculum for twelve classes, specialist rooms, double lessons, part-time staff, pinned
-tutor periods; `blood run --release plasma.examples.timetable.main -- 30 7A`),
-[employee scheduling](examples/employees.blood), [vehicle routing](examples/vrp.blood).
-
-## How it maps to Timefold
-
-| Timefold | Plasma |
-|---|---|
-| `@PlanningSolution` class | your facts type `S` plus `Sol<S>` (solver-owned variable values) |
-| `@PlanningEntity`, problem facts | `@derive(plasma.Domain)` field attributes, or `Model.entity`, `Model.fact` (objects are indices `0..count`) |
-| `@PlanningVariable` (`allowsUnassigned`) | `Model.var`, `Model.nullable_var`, `Model.set_allowed` (entity value ranges) |
-| `@PlanningListVariable` | `Model.list_var`, `Model.allow_unassigned_values` |
-| `@ShadowVariable` | `Model.shadow` (same entity), `Model.list_shadow` (cascading, list order), `Model.owner_shadow` |
-| `@InverseRelationShadowVariable` | `Model.track_inverse`, `Model.inverse_shadow`, `Sol.inverse` |
-| `@PlanningPin`, `@PlanningPinToIndex` | `Sol.pin`, `Sol.pin_prefix` |
-| `ConstraintProvider` | a function returning `Network<S>` |
-| `forEach`, `join`, `filter`, `ifExists`, `groupBy`, `map`, `concat`, `distinct` | `Network.for_each`, `.join`, `.filter`, `.if_exists`, `.group_by`, `.map`, `.concat`, `.distinct` |
-| `Joiners.equal/lessThan/overlapping/filtering` | `Joiner.equal/less_than/overlapping/filtering` (equal joiners are hash-indexed) |
-| `ConstraintCollectors.count/sum/min/max/average/consecutive/loadBalance` | `Collector.Count/Sum/Min/Max/Average/ConsecutiveRuns/LongestRun/LoadBalance` |
-| `penalize/reward/impact(...).asConstraint(name)` | `Network.penalize(_by)/reward(_by)/impact_by(stream, name, weight)` |
-| `EasyScoreCalculator`, `IncrementalScoreCalculator` | `EasyCalc`, or implement `ScoreCalc<S>` |
-| `SolverConfig` (XML) | `SolverConfig<S>` in code: phases, termination, seed, environment mode |
-| `SolverManager` | `SolverManager` + a `SolverJob` per problem id; `solve_stoppable` for one solve |
-| `ProblemChange`, `addProblemChange` | `ProblemChange` + `ChangeQueue` with `solve_live`, or `SolverManager.add_problem_change` |
-| `selectionOrder`, `probabilityWeightFactory` | `LocalSearch.order`, `Model.set_selection_weight` + `Selector.probabilistic` |
-| `ConstraintVerifier` | `verify_constraint(...).penalizes_by(n)` |
-| `ScoreExplanation`, indictments | `Network.summary`, `.matches`, `.indictments` |
-
-Constraint lambdas are plain top-level functions: Blood closures that capture can't be stored,
-so parameters such as weights or thresholds come from the facts.
+[bench/reports](bench/reports); `bench/compare.sh` and `bench/memory.sh` produce new ones, and
+[docs/benchmarks.md](docs/benchmarks.md) has the method and older runs.
 
 ## Working on it
 
+The repository is a Blood workspace: the root package is the library (`src/`), and
+`examples/` and `bench/` are member packages with the programs. `bench/java` holds the Timefold
+side of the benchmarks.
+
 ```
-blood test                                   # all tests (differential checks against easy scores)
+blood test                                    # all tests (differential checks against easy scores)
 blood run --release plasma.bench.main -- 10   # school timetabling benchmark
 ```
 

@@ -26,6 +26,12 @@ problems such as employee shift scheduling and school timetabling.
 - Stored closures (`fn(T) -> R`) can't capture. Pass state as explicit data.
 - Blood's effects are capabilities (`needs`, `provide`), not resumable handlers. Provide `Clock` and the
   random source as services, so solver runs are deterministic in tests.
+- The repository is a workspace (`workspace.blood`): the root package is the library, and `examples/` and
+  `bench/` are members. Members depend on `plasma` with `caps: [.Scheduler]`. A member that others depend on
+  needs `entry` in its `package.blood`, or its `main`s fail with a misleading "unsupported generics" error.
+- Keep the library consumable over Git: no symbolic links in the tree, `caps` limited to `.Scheduler`. After
+  changing public items, run `python3 -I docs/gen_api.py` to regenerate `docs/api.md`, and keep
+  `templates/quickstart` (the guide's code) compiling against the current commit.
 - Check language features against the Blood docs or the compiler before relying on them. Don't assume they
   work the way Rust or Java does.
 

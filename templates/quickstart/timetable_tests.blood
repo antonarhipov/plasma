@@ -1,0 +1,36 @@
+namespace timetable.timetable_tests
+
+fn scheduled() -> plasma.Sol<timetable.School> {
+    let f = timetable.school()
+    let m = timetable.model(f)
+    let s = plasma.Sol.new(m, move f)
+    // Lessons 0 and 1: Turing teaches both, in the same timeslot and room.
+    s.assign(timetable.V_TIMESLOT, 0, 0)
+    s.assign(timetable.V_ROOM, 0, 0)
+    s.assign(timetable.V_TIMESLOT, 1, 0)
+    s.assign(timetable.V_ROOM, 1, 0)
+    s
+}
+
+test "two lessons in one room at once" {
+    let m = timetable.model(timetable.school())
+    let build: fn() -> plasma.Network<timetable.School> = timetable.constraints
+    let s = scheduled()
+    assert plasma.verify_constraint(m, build, "Room conflict", s).penalizes_by(1)
+    assert plasma.verify_constraint(m, build, "Teacher conflict", s).penalizes_by(1)
+    assert plasma.verify_constraint(m, build, "Group conflict", s).penalizes_by(1)
+    assert plasma.verify_constraint(m, build, "Teacher room stability", s).penalizes_by(0)
+}
+
+test "the solver finds a timetable without conflicts" {
+    let f = timetable.school()
+    let m = timetable.model(f)
+    let s = plasma.Sol.new(m, move f)
+    let cfg = plasma.SolverConfig<timetable.School> {
+        term: plasma.Termination { steps: 2000 },
+        env: .StepAssert,
+    }
+    let r = plasma.solve(move m, move s, timetable.constraints(), cfg)
+    assert r.score.is_feasible()
+    assert r.stats.corruptions == 0
+}
