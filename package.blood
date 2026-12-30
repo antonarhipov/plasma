@@ -1,7 +1,7 @@
 Package {
     name: "plasma"
     version: "0.1.0"
-    // The solver touches no host resources; SolverManager takes tasks from its caller.
-    caps: []
-    test_caps: [.Scheduler]
+    // The only host access: SolverManager runs solver jobs on the task scheduler. No file
+    // system, network, clock, environment or process access.
+    caps: [.Scheduler]
 }
