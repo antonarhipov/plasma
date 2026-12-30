@@ -32,7 +32,7 @@ problems such as employee shift scheduling and school timetabling.
 - Keep the library consumable over Git: no symbolic links in the tree, `caps` limited to `.Scheduler`. After
   changing public items, run `python3 -I docs/gen_api.py` to regenerate `docs/api.md`, and keep
   `templates/quickstart` (the guide's code) compiling against the current commit.
-- `docs/` is also the website (GitHub Pages, `main:/docs`, https://antonarhipov.github.io/plasma/): `index.html`
+- `docs/` is also the website (GitHub Pages, `main:/docs`, https://antonarhipov.com/plasma/): `index.html`
   is the hand-written landing page, and Jekyll renders the Markdown files with `_layouts/default.html`. Links
   from `docs/*.md` to files outside `docs/` must be absolute GitHub URLs. `docs/llms.txt` is a copy of the
   root `llms.txt`: change both. The landing page states performance in absolute terms, with no comparisons.

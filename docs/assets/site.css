@@ -102,8 +102,8 @@ footer { padding: 32px 0 48px; font-size: 15px; color: var(--muted); display: fl
 .prose h4 { font-size: 17px; margin: 24px 0 6px; font-family: var(--mono); }
 .prose code { font-family: var(--mono); font-size: .85em; background: #e9def3; padding: 2px 6px; border-radius: 6px; }
 .prose pre { margin: 16px 0; }
-.prose pre code { font-size: inherit; }
-.prose .highlight { background: none; }
+.prose pre code { font-size: inherit; background: none; padding: 0; border-radius: 0; color: inherit; }
+.prose div.highlight { background: none; margin: 0; }
 .prose table { display: block; overflow-x: auto; border-collapse: collapse; margin: 16px 0; font-size: 16px; }
 .prose th, .prose td { border: 2px solid #d9cbe8; padding: 8px 12px; text-align: left; vertical-align: top; background: var(--paper); }
 .prose th { background: #ecdff6; }
