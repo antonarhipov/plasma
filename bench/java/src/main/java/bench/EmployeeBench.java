@@ -38,6 +38,10 @@ public class EmployeeBench {
         public int compare(Employee a, Employee b) { return Integer.compare(Integer.bitCount(a.skills()), Integer.bitCount(b.skills())); }
     }
 
+    public static class ShiftWeight implements ai.timefold.solver.core.impl.heuristic.selector.common.decorator.SelectionProbabilityWeightFactory<Roster, Shift> {
+        public double createProbabilityWeight(ai.timefold.solver.core.impl.score.director.ScoreDirector<Roster> sd, Shift s) { return s.id % 3; }
+    }
+
     @PlanningEntity(comparatorClass = ShiftDifficulty.class)
     public static class Shift {
         @PlanningId public int id;
@@ -288,6 +292,29 @@ public class EmployeeBench {
             else if (args.length > 6) ls.setTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
             cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
             cfg.setEnablePreviewFeatureSet(java.util.Set.of(ai.timefold.solver.core.config.solver.PreviewFeature.DIVERSIFIED_LATE_ACCEPTANCE));
+        }
+        if (args.length > 3 && args[3].equals("wp")) {
+            var es = new ai.timefold.solver.core.config.heuristic.selector.entity.EntitySelectorConfig(Shift.class);
+            es.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.PROBABILISTIC);
+            es.setCacheType(ai.timefold.solver.core.config.heuristic.selector.common.SelectionCacheType.PHASE);
+            es.setProbabilityWeightFactoryClass(ShiftWeight.class);
+            var change = new ai.timefold.solver.core.config.heuristic.selector.move.generic.ChangeMoveSelectorConfig();
+            change.setEntitySelectorConfig(es);
+            var union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(
+                    change, new ai.timefold.solver.core.config.heuristic.selector.move.generic.SwapMoveSelectorConfig());
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig().withMoveSelectorConfig(union)
+                    .withTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
+            cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
+        }
+        if (args.length > 3 && args[3].equals("rp")) {
+            var union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(
+                    new ai.timefold.solver.core.config.heuristic.selector.move.generic.ChangeMoveSelectorConfig(),
+                    new ai.timefold.solver.core.config.heuristic.selector.move.generic.SwapMoveSelectorConfig(),
+                    new ai.timefold.solver.core.config.heuristic.selector.move.generic.PillarChangeMoveSelectorConfig(),
+                    new ai.timefold.solver.core.config.heuristic.selector.move.generic.PillarSwapMoveSelectorConfig());
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig().withMoveSelectorConfig(union)
+                    .withTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
+            cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
         }
         if (args.length > 3 && args[3].equals("ls")) {
             // Default local search, step limited.

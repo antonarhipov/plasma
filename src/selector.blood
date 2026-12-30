@@ -172,16 +172,20 @@ fn rand_ent<S, C>(d: Director<S, C>, c: u32, list: Vec<i64>, mut rng: JRandom) -
 fn pick_ent<S, C>(d: Director<S, C>, c: u32, list: Vec<i64>, sel: Selector, mut rng: JRandom) -> i64 {
     if !sel.probabilistic { return rand_ent(d, c, list, mut rng) }
     let .Some(w) = d.model.classes[c.to_u64()].weight else { return rand_ent(d, c, list, mut rng) }
+    // Timefold's ProbabilityEntitySelector: offsets in entity order, one `nextDouble() * total`,
+    // then the floor entry. Entities at the same offset overwrite each other in the TreeMap, so
+    // the last one at an offset wins and zero-weight entities are never picked.
     let total: u64 = 0
     for e in list { total += std.num.max(w(d.sol, e), 0).to_u64() }
     if total == 0 { return rand_elem(list, mut rng) }
-    let x = rng.below(total)
+    let x = rng.next_double() * total.to_f64()
     let acc: u64 = 0
+    let pick = list[0]
     for e in list {
+        if acc.to_f64() <= x { pick = e } else { break }
         acc += std.num.max(w(d.sol, e), 0).to_u64()
-        if x < acc { return e }
     }
-    list[list.len() - 1]
+    pick
 }
 
 /// Entities of the movable list that share every listed variable's value with `e`.
@@ -198,12 +202,26 @@ fn pillar_of<S, C>(d: Director<S, C>, list: Vec<i64>, vars: Vec<u32>, e: i64) ->
 }
 
 /// A random sub-pillar of size 1..=min(len, max).
-fn sub_pillar(move p: Vec<i64>, max: u64, mut rng: JRandom) -> Vec<i64> {
-    let cap = if max > 0 { std.num.min(max, p.len()) } else { p.len() }
-    let size = 1 + rng.below(cap)
-    rng.shuffle(mut p)
-    p.truncate(size)
-    p
+/// Timefold's random pillar: a base pillar drawn uniformly from the pillar list; with
+/// sub-pillars, a size in 1..=min(max, base size), then that many members by a partial
+/// Fisher-Yates over the base pillar (one draw for a single member).
+fn rand_pillar(pillars: Vec<Vec<i64>>, sel: Selector, mut rng: JRandom) -> Vec<i64> {
+    if pillars.is_empty() { return [] }
+    let base = pillars[rng.below(pillars.len())].clone()
+    let n = base.len()
+    if !sel.sub_pillars || n == 1 { return base }
+    let max = if sel.max_pillar > 0 { std.num.min(sel.max_pillar, n) } else { n }
+    let size = 1 + rng.below(max)
+    if size == n { return base }
+    if size == 1 { return [base[rng.below(n)]] }
+    let sandbox = base.clone()
+    let out: Vec<i64> = []
+    for i in 0..size {
+        let j = i + rng.below(n - i)
+        out.push(sandbox[j])
+        sandbox[j] = sandbox[i]
+    }
+    out
 }
 
 fn is_list_kind(k: SelectorKind) -> bool {
@@ -468,19 +486,18 @@ pub fn Selector.random_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable,
                 let var = v.to_u32()
                 let c = d.model.vars[v.to_u64()].class
                 let list = mv.ents[c.to_u64()]
-                let e = pick_ent(d, c, list, sel, mut rng)
-                let p = sub_pillar(pillar_of(d, list, [var], e), sel.max_pillar, mut rng)
+                let p = rand_pillar(group_pillars(d, list, [var]), sel, mut rng)
+                if p.is_empty() { return .None }
                 .Some(.PillarChange { var, ents: p, to: random_value(d, var, mut rng) })
             },
             .PillarSwap => {
                 let c = pick_class(mv, sel, 2, mut rng)
                 if c < 0 { return .None }
                 let list = mv.ents[c.to_u64()]
-                let vars = d.model.class_vars[c.to_u64()].clone()
-                let a = rand_ent(d, c.to_u32(), list, mut rng)
-                let b = rand_ent(d, c.to_u32(), list, mut rng)
-                let pa = sub_pillar(pillar_of(d, list, vars, a), sel.max_pillar, mut rng)
-                let pb = sub_pillar(pillar_of(d, list, vars, b), sel.max_pillar, mut rng)
+                let pillars = group_pillars(d, list, d.model.class_vars[c.to_u64()].clone())
+                let pa = rand_pillar(pillars, sel, mut rng)
+                let pb = rand_pillar(pillars, sel, mut rng)
+                if pa.is_empty() || pb.is_empty() { return .None }
                 .Some(.PillarSwap { class: c.to_u32(), a: pa, b: pb })
             },
             .BasicRuinRecreate => {

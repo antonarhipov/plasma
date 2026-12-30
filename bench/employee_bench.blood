@@ -51,6 +51,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let m = bloodfold.examples.employees.model(f)
     m.set_difficulty(bloodfold.examples.employees.SHIFT, shift_difficulty)
     m.set_strength(bloodfold.examples.employees.V_EMP, employee_strength)
+    m.set_selection_weight(bloodfold.examples.employees.SHIFT, shift_weight)
     let s = bloodfold.Sol.new(m, move f)
     if partial {
         let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX) ?? std.bytes.Bytes.new()
@@ -120,6 +121,24 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                 order: .Original,
                 // Arg 8 switches to an unimproved step count limit.
                 term: if unimproved > 0 { bloodfold.Termination { unimproved_steps: unimproved } } else { bloodfold.Termination { steps: ls_steps } },
+            }),
+        ]
+    } else if ch_arg == "wp" {
+        // Late acceptance over a probabilistic change selector (shift weight id % 3) and swap.
+        [
+            .Construction(bloodfold.Construction {}),
+            .LocalSearch(bloodfold.LocalSearch {
+                selectors: [bloodfold.Selector { kind: .Change, probabilistic: true }, bloodfold.Selector.swap()],
+                term: bloodfold.Termination { steps: ls_steps },
+            }),
+        ]
+    } else if ch_arg == "rp" {
+        // Late acceptance over random change, swap, pillar change and pillar swap (sub-pillars).
+        [
+            .Construction(bloodfold.Construction {}),
+            .LocalSearch(bloodfold.LocalSearch {
+                selectors: [bloodfold.Selector.change(), bloodfold.Selector.swap(), bloodfold.Selector.pillar_change(), bloodfold.Selector.pillar_swap()],
+                term: bloodfold.Termination { steps: ls_steps },
             }),
         ]
     } else if ch_arg == "ls" {
@@ -196,6 +215,9 @@ fn score_stdin(explain: bool) needs { std.sys.Stdio } {
     print_line("bloodfold score ${d.score().to_text()}")
     print_line("easy score ${bloodfold.examples.employees.easy_score(d.sol).to_text()}")
 }
+
+/// Selection weight of a shift for the `wp` mode: its id modulo 3, so a third weigh nothing.
+fn shift_weight(s: bloodfold.Sol<bloodfold.examples.employees.Staff>, e: i64) -> i64 { e % 3 }
 
 /// A random assignment of the seed-1 data (a quarter of the shifts unassigned), with
 /// bloodfold's score and per-constraint totals, for cross-checking every constraint.
