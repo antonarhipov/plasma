@@ -141,3 +141,16 @@ test "solve many problems in parallel" {
         }
     }
 }
+
+test "diminished returns ends a long local search" {
+    let m = queens_model(12)
+    let s = bloodfold.Sol.new(m, Queens { n: 12 })
+    let cfg = bloodfold.SolverConfig<Queens> {
+        // Without the diminished-returns limit this would run for 60 seconds.
+        term: bloodfold.Termination { spent_ms: 60000, diminished_window_ms: 200, diminished_min_ratio: 0.5 },
+        env: .PhaseAssert,
+    }
+    let r = bloodfold.solve(move m, move s, bloodfold.EasyCalc.new(conflicts), cfg)
+    assert r.stats.spent_ms < 30000
+    assert r.stats.corruptions == 0
+}

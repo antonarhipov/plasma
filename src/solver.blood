@@ -9,6 +9,8 @@ pub enum EnvMode {
     FullAssert,
     /// Reproducible, plus the full recalculation check once per step.
     StepAssert,
+    /// Reproducible, plus the full recalculation check at the end of each phase.
+    PhaseAssert,
 }
 
 /// Construction heuristic kinds (Timefold's `constructionHeuristicType`).
@@ -121,9 +123,10 @@ fn Run.terminated<S>(r: Run<S>, calcs: u64) -> bool {
     r.term.reached(r.p, now(), calcs)
 }
 
-fn phase_done<S>(r: Run<S>, t: Termination, p: Progress, calcs: u64) -> bool {
+fn phase_done<S>(mut r: Run<S>, t: Termination, mut p: Progress, calcs: u64) -> bool {
     let n = now()
-    r.term.reached(r.p, n, calcs) || t.reached(p, n, calcs)
+    if r.term.reached(r.p, n, calcs) || t.reached(p, n, calcs) { return true }
+    r.p.diminished(r.term, n) || p.diminished(t, n)
 }
 
 /// Records a step; saves the working solution when it beats the best.
@@ -199,6 +202,9 @@ pub fn solve<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move ca
             .Construction(c) => construct(mut r, mut d, c),
             .LocalSearch(ls) => local_search(mut r, mut d, ls),
             .Exhaustive(ex) => exhaustive(mut r, mut d, ex),
+        }
+        if r.env == .PhaseAssert || r.env == .StepAssert || r.env == .FullAssert {
+            check_score(mut r, mut d, "phase end")
         }
     }
     // Restore the best solution into the director.
@@ -351,7 +357,7 @@ fn construct_lists<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: 
         }
         if c.kind == .CheapestInsertion {
             while !open.is_empty() {
-                if phase_done(r, c.term, p, d.score_calc_count) { return }
+                if phase_done(mut r, c.term, mut p, d.score_calc_count) { return }
                 // Score each value at its best spot; keep the cheapest one.
                 let best: Option<(u64, Score)> = .None
                 for i in 0..open.len() {
@@ -370,7 +376,7 @@ fn construct_lists<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: 
             }
         } else {
             for v in open {
-                if phase_done(r, c.term, p, d.score_calc_count) { return }
+                if phase_done(mut r, c.term, mut p, d.score_calc_count) { return }
                 let _ = d.insert_best(lv, v)
                 let sc = d.score()
                 r.step_done(mut p, d, sc)
@@ -386,7 +392,7 @@ fn construct_basic<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: 
     if c.kind == .CheapestInsertion {
         let open = queue
         while !open.is_empty() {
-            if phase_done(r, c.term, p, d.score_calc_count) { return }
+            if phase_done(mut r, c.term, mut p, d.score_calc_count) { return }
             let best: Option<(u64, Move, Score)> = .None
             for i in 0..open.len() {
                 let ms = entity_moves(d, open[i], c.kind)
@@ -408,7 +414,7 @@ fn construct_basic<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: 
         // Round-robin over the values of each pending entity's first open variable.
         let vi: u64 = 0
         while !open.is_empty() {
-            if phase_done(r, c.term, p, d.score_calc_count) { return }
+            if phase_done(mut r, c.term, mut p, d.score_calc_count) { return }
             let best: Option<(u64, Move, Score)> = .None
             for i in 0..open.len() {
                 let ms = entity_moves(d, open[i], c.kind)
@@ -428,7 +434,7 @@ fn construct_basic<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: 
         return
     }
     for pe in queue {
-        if phase_done(r, c.term, p, d.score_calc_count) { return }
+        if phase_done(mut r, c.term, mut p, d.score_calc_count) { return }
         let ms = entity_moves(d, pe, c.kind)
         if best_of(mut r, mut p, mut d, ms, c.pick_early, last) is .Some(b) {
             let _ = d.do_move(b.0)
@@ -456,7 +462,7 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
     let limit = std.num.max(ls.accepted_count_limit, 1)
     // Ends a step that found nothing acceptable, so termination gets checked.
     let max_selected: u64 = std.num.max(limit * 100, 10000)
-    while !phase_done(r, term, p, d.score_calc_count) {
+    while !phase_done(mut r, term, mut p, d.score_calc_count) {
         let gradient = std.num.max(term.gradient(p, now(), d.score_calc_count), r.term.gradient(r.p, now(), d.score_calc_count))
         let winner: Option<(Move, Score)> = .None
         let ties: u64 = 0
@@ -494,7 +500,7 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
                 }
                 if early { break }
             }
-            if selected % 256 == 0 && phase_done(r, term, p, d.score_calc_count) { break }
+            if selected % 256 == 0 && phase_done(mut r, term, mut p, d.score_calc_count) { break }
         }
         let .Some(w) = winner else { continue }
         let undo = d.do_move(w.0)
@@ -528,7 +534,7 @@ fn exhaustive<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ex: Exha
 }
 
 fn dfs<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, mut d: Director<S, C>, ex: Exhaustive, slots: Vec<(u32, i64)>, depth: u64, mut best_local: Option<Score>) {
-    if phase_done(r, ex.term, p, d.score_calc_count) { return }
+    if phase_done(mut r, ex.term, mut p, d.score_calc_count) { return }
     if depth == slots.len() {
         let s = d.score()
         let better = if best_local is .Some(b) { s.better_than(b) } else { true }

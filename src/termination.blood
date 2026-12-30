@@ -13,6 +13,11 @@ pub struct Termination {
     score_calcs: u64 = 0,
     best_score: Option<Score> = .None,
     feasible: bool = false,
+    /// Diminished returns (Timefold's `diminishedReturns`): stop once the best score improved
+    /// less in the last `window_ms` than `min_ratio` times its improvement in the first window.
+    /// Compared on the first score level that changed. Off when `window_ms` is 0.
+    diminished_window_ms: u64 = 0,
+    diminished_min_ratio: f64 = 0.0001,
     all: bool = false,
 }
 
@@ -26,6 +31,7 @@ pub fn Termination.moves(n: u64) -> Termination { Termination { moves: n } }
 pub fn Termination.is_off(t: Termination) -> bool {
     t.spent_ms == 0 && t.unimproved_ms == 0 && t.steps == 0 && t.unimproved_steps == 0
         && t.moves == 0 && t.score_calcs == 0 && t.best_score.is_none() && !t.feasible
+        && t.diminished_window_ms == 0
 }
 
 /// Counters of one scope (the whole solve, or one phase).
@@ -38,10 +44,42 @@ pub struct Progress {
     moves: u64,
     calcs_at_start: u64,
     best: Score,
+    /// Diminished returns: the best score at the start of the current window and of the first,
+    /// and the first window's improvement.
+    win_start_ns: u64,
+    win_best: Score,
+    first_gain: f64,
+    window: u64,
 }
 
 pub fn Progress.start(now: u64, calcs: u64, best: Score) -> Progress {
-    Progress { start_ns: now, best_ns: now, steps: 0, best_step: 0, moves: 0, calcs_at_start: calcs, best }
+    Progress {
+        start_ns: now, best_ns: now, steps: 0, best_step: 0, moves: 0, calcs_at_start: calcs, best,
+        win_start_ns: now, win_best: best, first_gain: -1.0, window: 0,
+    }
+}
+
+/// Improvement from `a` to `b` on the first level that differs (init counts as a level).
+fn gain(a: Score, b: Score) -> f64 {
+    if a.init != b.init { return (b.init - a.init).to_f64() * 1000000000.0 }
+    let i = a.first_diff_level(b)
+    if i >= MAX_LEVELS { return 0.0 }
+    (b.l[i] - a.l[i]).to_f64()
+}
+
+/// Rolls the diminished-returns window forward; true when returns have diminished.
+pub fn Progress.diminished(mut p: Progress, t: Termination, now: u64) -> bool {
+    if t.diminished_window_ms == 0 { return false }
+    if ms_between(p.win_start_ns, now) < t.diminished_window_ms { return false }
+    let g = gain(p.win_best, p.best)
+    p.window += 1
+    p.win_start_ns = now
+    p.win_best = p.best
+    if p.first_gain < 0.0 {
+        p.first_gain = g
+        return false
+    }
+    p.first_gain > 0.0 && g < p.first_gain * t.diminished_min_ratio
 }
 
 fn ms_between(a: u64, b: u64) -> u64 { if b > a { (b - a) / 1000000 } else { 0 } }

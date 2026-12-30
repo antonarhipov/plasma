@@ -1,6 +1,6 @@
 namespace bloodfold.examples.vrp_tests
 
-fn lm(m: bloodfold.ListMove) -> bloodfold.Move { .List(m) }
+fn lm(move m: bloodfold.ListMove) -> bloodfold.Move { .List(m) }
 
 test "list network matches easy score through random list moves" (seed: u64) {
     let f = bloodfold.examples.vrp.generate(3, 20, seed + 1)

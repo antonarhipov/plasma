@@ -119,3 +119,62 @@ test "explanation and indictments" {
     assert ind[0].e == 0 || ind[0].e == 1
     assert ind[0].score.hard() == -3
 }
+
+test "basic ruin and recreate keeps the score exact" (seed: u64) {
+    let f = small()
+    let m = bloodfold.examples.school.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let n = s.count(bloodfold.examples.school.LESSON)
+    let r = std.rand.seeded(seed)
+    for e in 0..n {
+        s.assign(bloodfold.examples.school.V_TS, e.to_i64(), r.below(20).to_i64())
+        s.assign(bloodfold.examples.school.V_ROOM, e.to_i64(), r.below(3).to_i64())
+    }
+    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.school.constraints())
+    let mv = bloodfold.Movable.of(d)
+    let sel = bloodfold.Selector.basic_ruin_recreate()
+    for _ in 0..30 {
+        let .Some(x) = sel.random_move(d, mv, mut r) else { continue }
+        let before = d.score()
+        let undo = d.do_move(x)
+        let after = d.score()
+        assert after.without_init() == bloodfold.examples.school.easy_score(d.sol)
+        assert after.is_initialized()
+        let _ = d.do_move(undo)
+        assert d.score() == before
+    }
+}
+
+test "real-time planning: add lessons, keep the published timetable" {
+    let f = small()
+    let m = bloodfold.examples.school.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let cfg = bloodfold.SolverConfig<bloodfold.examples.school.School> { term: bloodfold.Termination { steps: 2000 } }
+    let r = bloodfold.solve(move m, move s, bloodfold.examples.school.constraints(), cfg)
+    assert r.score.is_feasible()
+    let m2 = r.model
+    let s2 = r.sol
+    let before = s2.vars.clone()
+    let n = s2.count(bloodfold.examples.school.LESSON)
+    // Pin what was published, then add five lessons.
+    for e in 0..n { s2.pin(bloodfold.examples.school.LESSON, e.to_i64(), true) }
+    for k in 0..5 {
+        s2.facts.teacher.push(k.to_i64())
+        s2.facts.group.push(k.to_i64())
+        s2.facts.subject.push(k.to_i64())
+    }
+    m2.resize_class(bloodfold.examples.school.LESSON, n + 5)
+    s2.resize(m2)
+    let cfg2 = bloodfold.SolverConfig<bloodfold.examples.school.School> {
+        term: bloodfold.Termination { steps: 2000 },
+        env: .StepAssert,
+    }
+    let r2 = bloodfold.solve(move m2, move s2, bloodfold.examples.school.constraints(), cfg2)
+    assert r2.stats.corruptions == 0
+    assert r2.score.is_initialized()
+    for e in 0..n {
+        assert r2.sol.val(bloodfold.examples.school.V_TS, e.to_i64()) == before[0][e]
+        assert r2.sol.val(bloodfold.examples.school.V_ROOM, e.to_i64()) == before[1][e]
+    }
+    assert r2.score.without_init() == bloodfold.examples.school.easy_score(r2.sol)
+}

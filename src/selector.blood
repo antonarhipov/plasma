@@ -2,7 +2,7 @@ namespace bloodfold
 
 @derive(Copy, std.Eq, std.Show)
 pub enum SelectorKind {
-    Change, Swap, PillarChange, PillarSwap,
+    Change, Swap, PillarChange, PillarSwap, BasicRuinRecreate,
     ListChange, ListSwap, SubListChange, SubListSwap, TwoOpt, RuinRecreate,
 }
 
@@ -34,6 +34,7 @@ pub fn Selector.sublist_change() -> Selector { Selector { kind: .SubListChange }
 pub fn Selector.sublist_swap() -> Selector { Selector { kind: .SubListSwap } }
 pub fn Selector.two_opt() -> Selector { Selector { kind: .TwoOpt } }
 pub fn Selector.ruin_recreate() -> Selector { Selector { kind: .RuinRecreate } }
+pub fn Selector.basic_ruin_recreate() -> Selector { Selector { kind: .BasicRuinRecreate } }
 
 /// Timefold's defaults: change and swap for basic variables; list change, list swap, sublist
 /// change, sublist swap and 2-opt for list variables.
@@ -147,6 +148,7 @@ fn sub_pillar(move p: Vec<i64>, max: u64, mut rng: std.rand.Rng) -> Vec<i64> {
 fn is_list_kind(k: SelectorKind) -> bool {
     match k {
         .Change => false, .Swap => false, .PillarChange => false, .PillarSwap => false,
+        .BasicRuinRecreate => false,
         _ => true,
     }
 }
@@ -281,6 +283,19 @@ pub fn Selector.random_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable,
                 let pa = sub_pillar(pillar_of(d, list, vars, a), sel.max_pillar, mut rng)
                 let pb = sub_pillar(pillar_of(d, list, vars, b), sel.max_pillar, mut rng)
                 .Some(.PillarSwap { class: c.to_u32(), a: pa, b: pb })
+            },
+            .BasicRuinRecreate => {
+                let c = pick_class(mv, sel, 1, mut rng)
+                if c < 0 { return .None }
+                let list = mv.ents[c.to_u64()]
+                let k = if sel.ruin > 0 { sel.ruin } else { 1 + rng.below(5) }
+                let ents: Vec<i64> = []
+                for _ in 0..(k * 3) {
+                    if ents.len() >= k { break }
+                    let e = rand_elem(list, mut rng)
+                    if !ents.contains(e) { ents.push(e) }
+                }
+                .Some(.RuinRecreate { class: c.to_u32(), ents })
             },
             _ => .None,
         }

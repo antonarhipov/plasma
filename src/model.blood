@@ -374,3 +374,59 @@ pub fn Sol.clear_list_shadows<S>(mut s: Sol<S>, m: Model<S>, lv: u32, v: i64) {
         s.shadows[sid.to_u64()][v.to_u64()] = 0
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Real-time planning
+
+/// Changes the number of objects of `class` (Timefold's ProblemChange that adds entities or
+/// facts). Follow with `Sol.resize` on every solution of the model.
+pub fn Model.resize_class<S>(mut m: Model<S>, class: u32, count: u64) {
+    m.classes[class.to_u64()].count = count
+}
+
+fn grow_i64(mut v: Vec<i64>, n: u64, fill: i64) {
+    while v.len() < n { v.push(fill) }
+    v.truncate(n)
+}
+
+/// Brings a solution in line with the model's class sizes: new entities start unassigned and
+/// unpinned, new list values start unassigned. Shrinking drops the last objects of a class;
+/// values dropped from a value class are taken out of their lists first.
+pub fn Sol.resize<S>(mut s: Sol<S>, m: Model<S>) {
+    for ci in 0..m.classes.len() {
+        let n = m.classes[ci].count
+        s.counts[ci] = n
+        while s.pinned[ci].len() < n { s.pinned[ci].push(false) }
+        s.pinned[ci].truncate(n)
+    }
+    for vi in 0..m.vars.len() {
+        let n = m.classes[m.vars[vi].class.to_u64()].count
+        grow_i64(mut s.vars[vi], n, UNASSIGNED)
+    }
+    for si in 0..m.shadows.len() {
+        let n = m.classes[m.shadows[si].class.to_u64()].count
+        grow_i64(mut s.shadows[si], n, 0)
+    }
+    for li in 0..m.lists.len() {
+        let ne = m.classes[m.lists[li].class.to_u64()].count
+        let nv = m.classes[m.lists[li].value_class.to_u64()].count
+        // Drop removed values from their lists.
+        for e in 0..s.lists[li].len() {
+            s.lists[li][e].retain { v => v.to_u64() < nv }
+        }
+        // Values in lists of removed entities become unassigned.
+        s.lists[li].truncate(ne)
+        while s.lists[li].len() < ne { s.lists[li].push([]) }
+        while s.pinned_prefix[li].len() < ne { s.pinned_prefix[li].push(0) }
+        s.pinned_prefix[li].truncate(ne)
+        s.owner[li] = Vec.filled<i64>(nv, UNASSIGNED)
+        s.pos[li] = Vec.filled<i64>(nv, UNASSIGNED)
+        for e in 0..ne {
+            for i in 0..s.lists[li][e].len() {
+                let v = s.lists[li][e][i].to_u64()
+                s.owner[li][v] = e.to_i64()
+                s.pos[li][v] = i.to_i64()
+            }
+        }
+    }
+}

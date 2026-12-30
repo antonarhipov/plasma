@@ -55,6 +55,11 @@ fn move_hash(m: Move) -> i64 {
             h
         },
         .List(lm) => list_hash(lm),
+        .RuinRecreate { class, ents } => {
+            let h = mix(6, class.to_i64())
+            for e in ents { h = mix(h, e) }
+            h
+        },
     }
 }
 
@@ -157,6 +162,9 @@ fn collect_keys<S, C>(d: Director<S, C>, m: Move, mut ents: Vec<i64>, mut vals: 
             for x in moves { collect_keys(d, x, mut ents, mut vals) }
         },
         .List(lm) => list_keys(d, lm, mut ents, mut vals),
+        .RuinRecreate { class, ents: es } => {
+            for e in es { ents.push(ent_key(class, e)) }
+        },
     }
 }
 

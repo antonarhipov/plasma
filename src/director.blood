@@ -117,6 +117,9 @@ pub enum Move {
     Multi { moves: Vec<Move> },
     /// A move on a list variable.
     List { lm: ListMove },
+    /// Unassign every genuine variable of `ents` (one class), then give each entity, in order,
+    /// its best values (Timefold's ruin-and-recreate move for basic variables).
+    RuinRecreate { class: u32, ents: Vec<i64> },
 }
 
 pub fn Move.change(var: u32, e: i64, to: i64) -> Move { .Change { var, e, to } }
@@ -138,6 +141,7 @@ pub fn Move.to_text(m: Move) -> str {
             out
         },
         .List(lm) => lm.to_text(),
+        .RuinRecreate { class, ents } => "ruin_recreate(c$class ${ents.len()} ents)",
     }
 }
 
@@ -194,6 +198,13 @@ pub fn Director.is_doable<S, C>(d: Director<S, C>, m: Move) -> bool {
             !moves.is_empty()
         },
         .List(lm) => d.list_doable(lm),
+        .RuinRecreate { class, ents } => {
+            if ents.is_empty() { return false }
+            for e in ents {
+                if d.sol.is_pinned(class, e) { return false }
+            }
+            true
+        },
     }
 }
 
@@ -252,6 +263,53 @@ pub fn Director.do_move<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: Move) -> M
             .Multi { moves: undos }
         },
         .List(lm) => d.do_list(lm),
+        .RuinRecreate { class, ents } => {
+            let undo: Vec<Move> = []
+            let vars = d.model.class_vars[class.to_u64()].clone()
+            for e in ents {
+                for v in vars {
+                    undo.push(Move.change(v, e, d.sol.val(v, e)))
+                }
+            }
+            for e in ents {
+                d.before(class, e)
+                for v in vars { d.write(v, e, UNASSIGNED) }
+                d.after(class, e)
+            }
+            for e in ents { d.recreate_entity(class, e) }
+            .Multi { moves: undo }
+        },
+    }
+}
+
+/// Gives entity `e` its best combination of values (all its variables are unassigned).
+fn Director.recreate_entity<S, C: ScoreCalc<S>>(mut d: Director<S, C>, class: u32, e: i64) {
+    let combos: Vec<Vec<Move>> = [[]]
+    for v in d.model.class_vars[class.to_u64()] {
+        let vals: Vec<i64> = []
+        for x in 0..d.model.value_count(v) {
+            if d.allowed(v, e, x.to_i64()) { vals.push(x.to_i64()) }
+        }
+        if d.model.vars[v.to_u64()].nullable { vals.push(UNASSIGNED) }
+        let next: Vec<Vec<Move>> = []
+        for c in combos {
+            for x in vals {
+                let m = c.clone()
+                m.push(Move.change(v, e, x))
+                next.push(m)
+            }
+        }
+        combos = next
+    }
+    let best: Option<(u64, Score)> = .None
+    for i in 0..combos.len() {
+        let m: Move = .Multi { moves: combos[i].clone() }
+        let s = d.evaluate(m)
+        let better = if best is .Some(b) { s.better_than(b.1) } else { true }
+        if better { best = .Some((i, s)) }
+    }
+    if best is .Some(b) {
+        let _ = d.do_move(.Multi { moves: combos[b.0].clone() })
     }
 }
 
