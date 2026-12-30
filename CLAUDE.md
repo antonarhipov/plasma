@@ -31,7 +31,9 @@ problems such as employee shift scheduling and school timetabling.
 
 ## Way of working: spec-driven skills
 
-The skills live in `.agents/skills/` (`.claude/skills` links there), and the skill names are `spec`, `rules`,
+The skills live in `.agents/skills/` (`.claude/skills` links there; the link isn't committed, because
+`blood pkg` refuses to fetch a Git tree with a symbolic link: after cloning, run
+`mkdir -p .claude && ln -s ../.agents/skills .claude/skills`), and the skill names are `spec`, `rules`,
 `execute`, `converge` and `playwright`. Run the matching skill for each stage.
 
 1. **spec** (`01-spec`): turns `spec/<feature>/proposal.md` into use cases in `spec/<feature>/spec.md`.
