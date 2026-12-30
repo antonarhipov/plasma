@@ -94,6 +94,8 @@ these Timefold rules:
   doable, reversing a single element is);
 - a random pillar is a uniform draw over the pillar list, then (with sub-pillars) a size and
   a partial Fisher-Yates over the base pillar, as Timefold's random sub-pillar iterator;
+- SHUFFLED is Timefold's step-cached move list: the doable moves in original order (the
+  doable filter sits under the shuffle), then one `Collections.shuffle` before the walk;
 - probabilistic entity selection is one `nextDouble() * total` and a floor entry over the
   weight offsets in entity order, so a zero-weight entity is never picked;
 - the default list union is Timefold's: list change, list swap, k-opt with k = 2;
@@ -111,6 +113,7 @@ for entity:
 | Late acceptance, random sublist change and sublist swap | routing, 3 x 20 | 2000 | 1-5 |
 | Late acceptance, random change, swap, pillar change, pillar swap (sub-pillars) | employees | 3000 | 1-5 |
 | Late acceptance, probabilistic change (shift weight id % 3) and swap | employees | 3000 | 1-5 |
+| Tabu search, SHUFFLED change and swap | employees | 100 / 200 | 1 / 2-4 |
 | Ruin and recreate only (late acceptance) | employees | 2000 | 1-5 |
 | List ruin and recreate only (late acceptance) | routing, 3 x 40 | 500 | 1-3 |
 | Default search, ruin and recreate and tabu from a warm start with 16 pinned shifts | employees | 300-1000 | 1 |
@@ -220,8 +223,7 @@ employee assignments, every constraint's total equals bloodfold's.
 definitions, but they draw their random numbers in a different order, so runs that use them
 agree only in distribution:
 - k-opt with k of 3 or more (Timefold's k-opt can span several lists; bloodfold's stays on
-  one);
-- the SHUFFLED selection order.
+  one).
 
 Anything limited by wall-clock time can't repeat run to run on either side.
 

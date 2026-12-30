@@ -91,7 +91,9 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
         else if ch_arg == "acc:SIMULATED_ANNEALING" { .SimulatedAnnealing(bloodfold.Score.hard_medium_soft(0, 0, 20)) }
         else { .LateAcceptance(400) }
     let pillar = ch_arg == "tabu-pillar"
-    let tabu = ch_arg == "tabu" || pillar
+    // `tabu-shuffled`: the same tabu search over one shuffled move list per step.
+    let shuffled = ch_arg == "tabu-shuffled"
+    let tabu = ch_arg == "tabu" || pillar || shuffled
     let sels: Vec<bloodfold.Selector> = if pillar {
         [
             bloodfold.Selector { kind: .Change }, bloodfold.Selector { kind: .Swap },
@@ -107,7 +109,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
             .LocalSearch(bloodfold.LocalSearch {
                 acceptor: bloodfold.Acceptor.tabu(7),
                 accepted_count_limit: if pillar { std.u64.MAX } else { 1000 },
-                order: .Original,
+                order: if shuffled { .Shuffled } else { .Original },
                 selectors: sels,
                 term: bloodfold.Termination { steps: ls_steps },
             }),

@@ -51,21 +51,32 @@ test "original, shuffled and sorted orders solve queens with tabu search" {
     assert ordered_solve(.Sorted, 10) == bloodfold.Score.simple(0)
 }
 
-test "a shuffled walk visits every move index exactly once" (seed: u64) {
+/// Checks that a shuffled walk visits every doable move of the original order exactly once
+/// (Timefold shuffles the doable moves only).
+fn check_walk(d: bloodfold.Director<Queens, bloodfold.EasyCalc<Queens>>, mv: bloodfold.Movable, sels: Vec<bloodfold.Selector>, mut r: bloodfold.JRandom) {
+    let orig = bloodfold.Neighbourhood.build(d, mv, sels.clone(), .Original, mut r)
+    let doable: u64 = 0
+    for i in 0..orig.total {
+        if orig.at(d, mv, i, mut r) is .Some(_) { doable += 1 }
+    }
+    let nb = bloodfold.Neighbourhood.build(d, mv, sels, .Shuffled, mut r)
+    assert nb.total == doable
+    let seen = Vec.filled<bool>(orig.total, false)
+    for k in 0..nb.total {
+        let i = nb.index(k, mut r)
+        assert !seen[i]
+        assert nb.at(d, mv, i, mut r).is_some()
+        seen[i] = true
+    }
+}
+
+test "a shuffled walk visits every doable move exactly once" (seed: u64) {
     let m = qmodel(7 + seed)
     let s = bloodfold.Sol.new(m, Queens { n: 7 + seed })
     let d = bloodfold.Director.new(move m, move s, qcalc())
     let mv = bloodfold.Movable.of(d)
     let r = bloodfold.JRandom.new((seed).to_i64())
-    let nb = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector.change(), bloodfold.Selector.swap()], .Shuffled, mut r)
-    let n = 7 + seed
-    assert nb.total == n * n + n * n
-    let seen = Vec.filled<bool>(nb.total, false)
-    for k in 0..nb.total {
-        let i = nb.index(k, mut r)
-        assert !seen[i]
-        seen[i] = true
-    }
+    check_walk(d, mv, [bloodfold.Selector.change(), bloodfold.Selector.swap()], mut r)
 }
 
 fn difficulty(s: bloodfold.Sol<Queens>, e: i64) -> i64 { e % 3 }
@@ -99,20 +110,13 @@ test "probabilistic selection follows the selection weights" {
     assert picked > 30
 }
 
-test "a large shuffled walk visits every move index exactly once" {
+test "a large shuffled walk visits every doable move exactly once" {
     let m = qmodel(200)
     let s = bloodfold.Sol.new(m, Queens { n: 200 })
     let d = bloodfold.Director.new(move m, move s, qcalc())
     let mv = bloodfold.Movable.of(d)
     let r = bloodfold.JRandom.new(3)
-    let nb = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector.change(), bloodfold.Selector.swap()], .Shuffled, mut r)
-    assert nb.total == 80000
-    let seen = Vec.filled<bool>(nb.total, false)
-    for k in 0..nb.total {
-        let i = nb.index(k, mut r)
-        assert !seen[i]
-        seen[i] = true
-    }
+    check_walk(d, mv, [bloodfold.Selector.change(), bloodfold.Selector.swap()], mut r)
 }
 
 test "a shuffled walk is uniform over first positions" {

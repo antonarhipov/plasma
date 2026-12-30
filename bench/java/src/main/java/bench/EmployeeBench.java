@@ -239,7 +239,7 @@ public class EmployeeBench {
             }
         }
         SolverConfig cfg = config().withTerminationConfig(new TerminationConfig().withSecondsSpentLimit(secs));
-        if (args.length > 3 && (args[3].equals("tabu") || args[3].equals("tabu-pillar"))) {
+        if (args.length > 3 && (args[3].equals("tabu") || args[3].equals("tabu-pillar") || args[3].equals("tabu-shuffled"))) {
             // Timefold's documented tabu search: entity tabu 7, 1000 accepted moves per step,
             // change and swap moves in ORIGINAL order.
             var change = new ai.timefold.solver.core.config.heuristic.selector.move.generic.ChangeMoveSelectorConfig();
@@ -258,6 +258,11 @@ public class EmployeeBench {
                 union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(change, swap, pc, ps);
             }
             union.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+            if (args[3].equals("tabu-shuffled")) {
+                // One move list per step, shuffled as a whole.
+                union.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.SHUFFLED);
+                union.setCacheType(ai.timefold.solver.core.config.heuristic.selector.common.SelectionCacheType.STEP);
+            }
             var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig();
             ls.setMoveSelectorConfig(union);
             ls.setAcceptorConfig(new ai.timefold.solver.core.config.localsearch.decider.acceptor.LocalSearchAcceptorConfig().withEntityTabuSize(7));

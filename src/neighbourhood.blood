@@ -7,8 +7,8 @@ pub enum SelectionOrder {
     Random,
     /// Every move once per step, in entity and value order.
     Original,
-    /// Every move once per step, in a fresh uniformly random order (a lazy Fisher-Yates
-    /// shuffle: memory grows with the moves a step evaluates, not with the neighbourhood).
+    /// Every move once per step, in a fresh uniformly random order: Timefold's
+    /// `Collections.shuffle` of the step's whole move list.
     Shuffled,
     /// Like Original, with entities sorted by difficulty, most difficult first.
     Sorted,
@@ -23,9 +23,8 @@ pub struct Neighbourhood {
     blocks: Vec<Block>,
     total: u64,
     shuffled: bool,
-    /// Lazy Fisher-Yates: the slots swapped so far (slot -> move index); absent slots hold
-    /// their own index.
-    swapped: Map<u64, u64>,
+    /// Shuffled order: the move index at each walk position.
+    perm: Vec<u64>,
     /// Whole pillars of the enumerated pillar blocks; a block's run starts at its `base`.
     pillars: Vec<Vec<i64>>,
 }
@@ -238,24 +237,30 @@ pub fn Neighbourhood.build<S, C>(d: Director<S, C>, mv: Movable, sels: Vec<Selec
     }
     let total: u64 = 0
     for b in blocks { total += b.n1 * b.n2 * b.n3 }
-    Neighbourhood { blocks, total, shuffled: order == .Shuffled, swapped: Map.new(), pillars }
+    let n = Neighbourhood { blocks, total, shuffled: false, perm: [], pillars }
+    if order != .Shuffled { return n }
+    // Timefold caches the step's doable moves in original order (the doable filter sits under
+    // the shuffle) and shuffles the whole list with `Collections.shuffle` before walking it.
+    let perm: Vec<u64> = []
+    for i in 0..total {
+        if n.at(d, mv, i, mut rng) is .Some(_) { perm.push(i) }
+    }
+    rng.shuffle(mut perm)
+    n.total = perm.len()
+    n.perm = perm
+    n.shuffled = true
+    n
 }
 
 /// An empty neighbourhood (for random selection, which doesn't walk one).
 pub fn Neighbourhood.empty() -> Neighbourhood {
-    Neighbourhood { blocks: [], total: 0, shuffled: false, swapped: Map.new(), pillars: [] }
+    Neighbourhood { blocks: [], total: 0, shuffled: false, perm: [], pillars: [] }
 }
 
 /// The `k`-th move index of the walk; call it for k = 0, 1, 2, ... in order.
 pub fn Neighbourhood.index(mut n: Neighbourhood, k: u64, mut rng: JRandom) -> u64 {
     if !n.shuffled { return k }
-    // Swap slot k with a random slot in k..total and take what lands in k.
-    let j = k + rng.below(n.total - k)
-    let at_k = n.swapped.lookup(k) ?? k
-    let at_j = n.swapped.lookup(j) ?? j
-    n.swapped.insert(j, at_k)
-    n.swapped.remove(k)
-    at_j
+    n.perm[k]
 }
 
 /// The move at index `i`, or `.None` when that slot holds no doable move.
