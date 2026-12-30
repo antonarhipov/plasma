@@ -1,0 +1,70 @@
+namespace bloodfold.bench.vrp
+
+fn print_line(s: str) needs { std.sys.Stdio } {
+    let line = s.clone()
+    line.push("\n")
+    let _ = std.sys.Stdio.write_out(line) ?? ()
+}
+
+/// Capacitated VRP with time windows (examples/vrp.blood), matched by bench/java VrpBench.
+/// Args: seconds, `dump` (print routes as `R vehicle visit...` lines) or `-`, data seed.
+/// `score` instead reads routes from stdin and scores them (seed 1 data).
+pub fn main() needs { std.sys.Stdio, std.sys.Env } {
+    if std.sys.Env.arg(0) is .Some(a) {
+        if a == "score" {
+            score_stdin()
+            return
+        }
+    }
+    let secs: u64 = 10
+    if std.sys.Env.arg(0) is .Some(a) { secs = std.num.parse_u64(a) ?? 10 }
+    let dump = if std.sys.Env.arg(1) is .Some(a) { a == "dump" } else { false }
+    let seed: u64 = 1
+    if std.sys.Env.arg(2) is .Some(a) { seed = std.num.parse_u64(a) ?? 1 }
+    let f = bloodfold.examples.vrp.generate(8, 120, seed)
+    let sum: i64 = 0
+    for d in f.demand { sum += d }
+    let due: i64 = 0
+    for d in f.due { due += d }
+    print_line("demand checksum $sum, due checksum $due")
+    let m = bloodfold.examples.vrp.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
+        term: bloodfold.Termination.spent_seconds(secs),
+    }
+    let r = bloodfold.solve(move m, move s, bloodfold.examples.vrp.constraints(), cfg)
+    let ms = std.num.max(r.stats.spent_ms, 1)
+    print_line("score ${r.score.to_text()}")
+    print_line("spent ${r.stats.spent_ms} ms, steps ${r.stats.steps}, moves ${r.stats.moves}")
+    print_line("moves/s ${r.stats.moves * 1000 / ms}")
+    if dump {
+        for e in 0..8 {
+            let line = "R $e"
+            for v in r.sol.list(bloodfold.examples.vrp.L_VISITS, e.to_i64()) { line.push(" $v") }
+            print_line(line)
+        }
+    }
+    for c in r.calc.cons {
+        print_line("  ${c.name}: ${c.total.to_text()} (${c.count} matches)")
+    }
+}
+
+/// Scores routes read from stdin (`R vehicle visit...` lines) with bloodfold's network.
+fn score_stdin() needs { std.sys.Stdio } {
+    let f = bloodfold.examples.vrp.generate(8, 120, 1)
+    let m = bloodfold.examples.vrp.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX) ?? std.bytes.Bytes.new()
+    let text = bytes.to_str() ?? ""
+    for line in text.split("\n") {
+        let p = std.text.trim(line).split(" ")
+        if p.len() < 2 || p[0] != "R" { continue }
+        let e = std.num.parse_i64(p[1]) ?? 0
+        let vs: Vec<i64> = []
+        for i in 2..p.len() { vs.push(std.num.parse_i64(p[i]) ?? 0) }
+        s.set_list(bloodfold.examples.vrp.L_VISITS, e, vs)
+    }
+    let d = bloodfold.Director.new(move m, move s, bloodfold.examples.vrp.constraints())
+    print_line("bloodfold score ${d.score().to_text()}")
+    print_line("easy score ${bloodfold.examples.vrp.easy_score(d.sol).to_text()}")
+}
