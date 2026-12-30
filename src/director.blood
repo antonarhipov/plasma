@@ -54,8 +54,9 @@ pub fn Director.score<S, C: ScoreCalc<S>>(mut d: Director<S, C>) -> Score {
 pub fn Director.val<S, C>(d: Director<S, C>, var: u32, e: i64) -> i64 { d.sol.val(var, e) }
 
 fn Director.refresh_shadows<S, C>(mut d: Director<S, C>, var: u32, e: i64) {
-    let ids = d.model.var_shadows[var.to_u64()].clone()
-    for sid in ids {
+    let cnt = d.model.var_shadows[var.to_u64()].len()
+    for i in 0..cnt {
+        let sid = d.model.var_shadows[var.to_u64()][i]
         let f = d.model.shadows[sid.to_u64()].compute
         let v = f(d.sol, e)
         d.sol.shadows[sid.to_u64()][e.to_u64()] = v
@@ -204,8 +205,9 @@ pub fn Director.do_move<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: Move) -> M
             if a == b { return .Swap { class, a, b } }
             d.before(class, a)
             d.before(class, b)
-            let vars = d.model.class_vars[class.to_u64()].clone()
-            for v in vars {
+            let nv = d.model.class_vars[class.to_u64()].len()
+            for i in 0..nv {
+                let v = d.model.class_vars[class.to_u64()][i]
                 let va = d.sol.val(v, a)
                 let vb = d.sol.val(v, b)
                 d.write(v, a, vb)

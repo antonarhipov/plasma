@@ -2,3 +2,5 @@
 .DS_Store
 *.o
 *.exe
+bench/java/target/
+bench/java/cp.txt

@@ -536,8 +536,9 @@ fn Network.link_child<S>(mut n: Network<S>, node: u32, le: u32, re: u32, child: 
 
 /// Kills the live children of a join entry; tells the partner entries about the dead links.
 fn Network.kill_join_children<S>(mut n: Network<S>, s: Sol<S>, node: u32, eid: u32) {
-    let kids = n.nodes[node.to_u64()].st.ents[eid.to_u64()].children.clone()
-    for c in kids {
+    let cnt = n.nodes[node.to_u64()].st.ents[eid.to_u64()].children.len()
+    for i in 0..cnt {
+        let c = n.nodes[node.to_u64()].st.ents[eid.to_u64()].children[i]
         if !n.child_live(c) { continue }
         let cid = (c / 4294967296).to_u32()
         let pl = n.recs[cid.to_u64()].pl
@@ -549,11 +550,18 @@ fn Network.kill_join_children<S>(mut n: Network<S>, s: Sol<S>, node: u32, eid: u
             n.nodes[node.to_u64()].st.ents[o].dead += 1
             let len = n.nodes[node.to_u64()].st.ents[o].children.len()
             if len > 16 && n.nodes[node.to_u64()].st.ents[o].dead * 2 > len {
-                let keep: Vec<u64> = []
-                for x in n.nodes[node.to_u64()].st.ents[o].children {
-                    if n.child_live(x) { keep.push(x) }
+                // Compact in place, keeping the capacity.
+                let w: u64 = 0
+                for r in 0..len {
+                    let x = n.nodes[node.to_u64()].st.ents[o].children[r]
+                    let xid = x / 4294967296
+                    let xgen = (x % 4294967296).to_u32()
+                    if n.recs[xid].live && n.recs[xid].gen == xgen {
+                        n.nodes[node.to_u64()].st.ents[o].children[w] = x
+                        w += 1
+                    }
                 }
-                n.nodes[node.to_u64()].st.ents[o].children = keep
+                n.nodes[node.to_u64()].st.ents[o].children.truncate(w)
                 n.nodes[node.to_u64()].st.ents[o].dead = 0
             }
         }
@@ -601,8 +609,9 @@ fn Network.on_insert<S>(mut n: Network<S>, s: Sol<S>, node: u32, side: u8, rid: 
                 n.nodes[x].st.ents[eid.to_u64()].bucket = b
                 let rb = if n.nodes[x].st.rkeys.lookup(k) is .Some(v) { v } else { NIL }
                 if rb != NIL {
-                    let others = n.nodes[x].st.rb[rb.to_u64()].clone()
-                    for o in others {
+                    let cnt = n.nodes[x].st.rb[rb.to_u64()].len()
+                    for i in 0..cnt {
+                        let o = n.nodes[x].st.rb[rb.to_u64()][i]
                         let ort = n.nodes[x].st.ents[o.to_u64()].rec
                         let rt = n.recs[ort.to_u64()].t
                         if n.pair_ok(s, j0, jn, t, rt) {
@@ -617,8 +626,9 @@ fn Network.on_insert<S>(mut n: Network<S>, s: Sol<S>, node: u32, side: u8, rid: 
                 n.nodes[x].st.ents[eid.to_u64()].bucket = b
                 let lb = if n.nodes[x].st.lkeys.lookup(k) is .Some(v) { v } else { NIL }
                 if lb != NIL {
-                    let others = n.nodes[x].st.lb[lb.to_u64()].clone()
-                    for o in others {
+                    let cnt = n.nodes[x].st.lb[lb.to_u64()].len()
+                    for i in 0..cnt {
+                        let o = n.nodes[x].st.lb[lb.to_u64()][i]
                         let olt = n.nodes[x].st.ents[o.to_u64()].rec
                         let lt = n.recs[olt.to_u64()].t
                         if n.pair_ok(s, j0, jn, lt, t) {
@@ -656,8 +666,9 @@ fn Network.on_insert<S>(mut n: Network<S>, s: Sol<S>, node: u32, side: u8, rid: 
                 n.nodes[x].st.ents[eid.to_u64()].bucket = b
                 let lb = if n.nodes[x].st.lkeys.lookup(k) is .Some(v) { v } else { NIL }
                 if lb != NIL {
-                    let others = n.nodes[x].st.lb[lb.to_u64()].clone()
-                    for o in others {
+                    let cnt = n.nodes[x].st.lb[lb.to_u64()].len()
+                    for i in 0..cnt {
+                        let o = n.nodes[x].st.lb[lb.to_u64()][i]
                         let olt = n.nodes[x].st.ents[o.to_u64()].rec
                         let lt = n.recs[olt.to_u64()].t
                         if n.pair_ok(s, j0, jn, lt, t) {
@@ -751,14 +762,13 @@ fn Network.on_retract<S>(mut n: Network<S>, s: Sol<S>, node: u32, side: u8, rid:
             } else {
                 remove_id(mut n.nodes[x].st.rb[b.to_u64()], eid)
                 let t = n.recs[rid.to_u64()].t
-                let others = n.nodes[x].st.lb[b.to_u64()].clone()
-                // Left entries in the same bucket have the same key (buckets are per side but
-                // keyed identically), so look the left bucket up by key.
+                // Left and right buckets are numbered separately: find the left one by key.
                 let k = n.key_of(s, j0, jn, t, 1)
                 let lb = if n.nodes[x].st.lkeys.lookup(k) is .Some(v) { v } else { NIL }
                 if lb != NIL {
-                    let lefts = n.nodes[x].st.lb[lb.to_u64()].clone()
-                    for o in lefts {
+                    let cnt = n.nodes[x].st.lb[lb.to_u64()].len()
+                    for i in 0..cnt {
+                        let o = n.nodes[x].st.lb[lb.to_u64()][i]
                         let olt = n.nodes[x].st.ents[o.to_u64()].rec
                         let lt = n.recs[olt.to_u64()].t
                         if n.pair_ok(s, j0, jn, lt, t) {
@@ -776,7 +786,6 @@ fn Network.on_retract<S>(mut n: Network<S>, s: Sol<S>, node: u32, side: u8, rid:
                         }
                     }
                 }
-                let _ = others
             }
             n.free_entry(node, eid)
         },
