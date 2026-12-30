@@ -49,6 +49,8 @@ pub struct LocalSearch {
     accepted_count_limit: u64 = 1,
     pick_early: LocalSearchPickEarly = .Never,
     selectors: Vec<Selector> = [],
+    /// How each step walks the neighbourhood.
+    order: SelectionOrder = .Random,
     term: Termination = Termination {},
 }
 
@@ -487,7 +489,8 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
         term = Termination { unimproved_steps: 10000 }
     }
     let sels: Vec<Selector> = if ls.selectors.is_empty() { default_selectors(d.model) } else { ls.selectors.clone() }
-    let mv = Movable.of(d)
+    let mv = Movable.ordered(d, ls.order)
+    let ordered = ls.order != .Random
     let acc = AcceptorState.new(ls.acceptor, step_score)
     let limit = std.num.max(ls.accepted_count_limit, 1)
     // Ends a step that found nothing acceptable, so termination gets checked.
@@ -498,10 +501,17 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
         let ties: u64 = 0
         let accepted: u64 = 0
         let selected: u64 = 0
-        while accepted < limit && selected < max_selected {
+        let nb = if ordered { Neighbourhood.build(d, mv, sels, ls.order, mut r.rng) } else { Neighbourhood { blocks: [], total: 0, mult: 1, add: 0 } }
+        let cap = if ordered { nb.total } else { max_selected }
+        while accepted < limit && selected < cap {
             selected += 1
-            let sel = pick_selector(sels, mut r.rng)
-            let .Some(m) = sel.random_move(d, mv, mut r.rng) else { continue }
+            let next: Option<Move> = if ordered {
+                nb.at(d, mv, nb.index(selected - 1), mut r.rng)
+            } else {
+                let sel = pick_selector(sels, mut r.rng)
+                sel.random_move(d, mv, mut r.rng)
+            }
+            let .Some(m) = next else { continue }
             let undo = d.do_move(m)
             let s = d.score()
             r.p.moves += 1

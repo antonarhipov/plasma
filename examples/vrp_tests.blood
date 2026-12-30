@@ -115,3 +115,27 @@ test "k-opt keeps every value and reorders pieces" {
     let id: bloodfold.Move = .List(.KOpt { lv, e: 0, cuts: [2, 4, 6], order: [0, 1], rev: 0 })
     assert !d.is_doable(id)
 }
+
+test "original-order list neighbourhood with step assert" {
+    let f = bloodfold.examples.vrp.generate(3, 15, 21)
+    let m = bloodfold.examples.vrp.model(f)
+    let s = bloodfold.Sol.new(m, move f)
+    let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
+        phases: [
+            .Construction(bloodfold.Construction {}),
+            .LocalSearch(bloodfold.LocalSearch {
+                acceptor: bloodfold.Acceptor.tabu(2),
+                accepted_count_limit: 200,
+                order: .Original,
+                selectors: [bloodfold.Selector.list_change(), bloodfold.Selector.list_swap(), bloodfold.Selector.two_opt(), bloodfold.Selector.k_opt(3)],
+            }),
+        ],
+        term: bloodfold.Termination { steps: 200 },
+        env: .StepAssert,
+    }
+    let r = bloodfold.solve(move m, move s, bloodfold.examples.vrp.constraints(), cfg)
+    assert r.stats.corruptions == 0
+    assert r.stats.steps > 100
+    assert r.score == r.stats.best
+    assert r.score.without_init() == bloodfold.examples.vrp.easy_score(r.sol)
+}

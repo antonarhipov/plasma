@@ -1,0 +1,100 @@
+namespace bloodfold.selection_tests
+
+@derive(Copy)
+pub struct Queens { n: u64 }
+
+fn qmodel(n: u64) -> bloodfold.Model<Queens> {
+    let m = bloodfold.Model.new<Queens>()
+    let _ = m.entity("Queen", n)
+    let _ = m.fact("Row", n)
+    let _ = m.var("row", 0, 1)
+    m
+}
+
+fn qcalc() -> bloodfold.EasyCalc<Queens> { bloodfold.EasyCalc.new(qconflicts) }
+
+fn qconflicts(s: bloodfold.Sol<Queens>) -> bloodfold.Score {
+    let n = s.facts.n.to_i64()
+    let bad: i64 = 0
+    for a in 0..n {
+        let ra = s.val(0, a)
+        if ra < 0 { continue }
+        for b in (a + 1)..n {
+            let rb = s.val(0, b)
+            if rb < 0 { continue }
+            if ra == rb || ra - rb == a - b || ra - rb == b - a { bad += 1 }
+        }
+    }
+    bloodfold.Score.simple(0 - bad)
+}
+
+fn ordered_solve(order: bloodfold.SelectionOrder, n: u64) -> bloodfold.Score {
+    let m = qmodel(n)
+    let s = bloodfold.Sol.new(m, Queens { n })
+    let cfg = bloodfold.SolverConfig<Queens> {
+        phases: [
+            .Construction(bloodfold.Construction {}),
+            // Classic tabu: evaluate the whole neighbourhood each step.
+            .LocalSearch(bloodfold.LocalSearch { acceptor: bloodfold.Acceptor.tabu(3), accepted_count_limit: 1000000, order }),
+        ],
+        term: bloodfold.Termination { best_score: .Some(bloodfold.Score.simple(0)), steps: 300 },
+        env: .StepAssert,
+    }
+    let r = bloodfold.solve(move m, move s, qcalc(), cfg)
+    assert r.stats.corruptions == 0
+    r.score
+}
+
+test "original, shuffled and sorted orders solve queens with tabu search" {
+    assert ordered_solve(.Original, 10) == bloodfold.Score.simple(0)
+    assert ordered_solve(.Shuffled, 10) == bloodfold.Score.simple(0)
+    assert ordered_solve(.Sorted, 10) == bloodfold.Score.simple(0)
+}
+
+test "a shuffled walk visits every move index exactly once" (seed: u64) {
+    let m = qmodel(7 + seed)
+    let s = bloodfold.Sol.new(m, Queens { n: 7 + seed })
+    let d = bloodfold.Director.new(move m, move s, qcalc())
+    let mv = bloodfold.Movable.of(d)
+    let r = std.rand.seeded(seed)
+    let nb = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector.change(), bloodfold.Selector.swap()], .Shuffled, mut r)
+    let n = 7 + seed
+    assert nb.total == n * n + n * n
+    let seen = Vec.filled<bool>(nb.total, false)
+    for k in 0..nb.total {
+        let i = nb.index(k)
+        assert !seen[i]
+        seen[i] = true
+    }
+}
+
+fn difficulty(s: bloodfold.Sol<Queens>, e: i64) -> i64 { e % 3 }
+
+test "sorted order puts the most difficult entities first" {
+    let m = qmodel(9)
+    m.set_difficulty(0, difficulty)
+    let s = bloodfold.Sol.new(m, Queens { n: 9 })
+    let d = bloodfold.Director.new(move m, move s, qcalc())
+    let mv = bloodfold.Movable.ordered(d, .Sorted)
+    assert mv.ents[0] == [2, 5, 8, 1, 4, 7, 0, 3, 6]
+}
+
+fn only_four(s: bloodfold.Sol<Queens>, e: i64) -> i64 { if e == 4 { 1 } else { 0 } }
+
+test "probabilistic selection follows the selection weights" {
+    let m = qmodel(8)
+    m.set_selection_weight(0, only_four)
+    let s = bloodfold.Sol.new(m, Queens { n: 8 })
+    for e in 0..8 { s.assign(0, e.to_i64(), 0) }
+    let d = bloodfold.Director.new(move m, move s, qcalc())
+    let mv = bloodfold.Movable.of(d)
+    let r = std.rand.seeded(1)
+    let sel = bloodfold.Selector { kind: .Change, probabilistic: true }
+    let picked: u64 = 0
+    for _ in 0..50 {
+        let .Some(x) = sel.random_move(d, mv, mut r) else { continue }
+        picked += 1
+        assert x is .Change { var: 0, e: 4, .. }
+    }
+    assert picked > 30
+}

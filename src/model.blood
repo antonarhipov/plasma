@@ -14,6 +14,9 @@ pub struct ClassDef<S> {
     count: u64,
     /// Sort key for First Fit Decreasing: bigger is more difficult.
     difficulty: Option<fn(Sol<S>, i64) -> i64>,
+    /// Selection weight for probabilistic entity selection in local search (bigger is picked
+    /// more often; 0 never).
+    weight: Option<fn(Sol<S>, i64) -> i64>,
 }
 
 /// A basic planning variable on an entity class. Its values are indices of `range_class`
@@ -116,9 +119,14 @@ pub fn Model.new<S>() -> Model<S> {
 }
 
 fn Model.add_class<S>(mut m: Model<S>, name: str, kind: ClassKind, count: u64) -> u32 {
-    m.classes.push(ClassDef<S> { name: name.clone(), kind, count, difficulty: .None })
+    m.classes.push(ClassDef<S> { name: name.clone(), kind, count, difficulty: .None, weight: .None })
     m.class_vars.push([])
     (m.classes.len() - 1).to_u32()
+}
+
+/// Sets the probability weight of entities of `class` for selectors with `probabilistic`.
+pub fn Model.set_selection_weight<S>(mut m: Model<S>, class: u32, f: fn(Sol<S>, i64) -> i64) {
+    m.classes[class.to_u64()].weight = .Some(f)
 }
 
 /// Declares a planning entity class with `count` entities; returns its class id.

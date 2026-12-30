@@ -1,0 +1,177 @@
+namespace bloodfold
+
+/// How a local search step walks its neighbourhood (Timefold's `selectionOrder`).
+@derive(Copy, std.Eq, std.Show)
+pub enum SelectionOrder {
+    /// Each move drawn at random, with repetition (the default).
+    Random,
+    /// Every move once per step, in entity and value order.
+    Original,
+    /// Every move once per step, in a fresh pseudo-random order (an affine permutation of the
+    /// move indexes, not a uniform shuffle).
+    Shuffled,
+    /// Like Original, with entities sorted by difficulty, most difficult first.
+    Sorted,
+}
+
+/// A run of moves of one selector: `n1 * n2 * n3` indexes decoded by `Neighbourhood.at`.
+@derive(Copy)
+struct Block { kind: SelectorKind, id: u32, n1: u64, n2: u64, n3: u64, sel: Selector }
+
+/// The moves of one step, addressed by index; built lazily from the selectors.
+pub struct Neighbourhood { blocks: Vec<Block>, total: u64, mult: u64, add: u64 }
+
+/// Movable entities in the order `order` asks for.
+pub fn Movable.ordered<S, C>(d: Director<S, C>, order: SelectionOrder) -> Movable {
+    let mv = Movable.of(d)
+    if order != .Sorted { return mv }
+    for ci in 0..mv.ents.len() {
+        let .Some(f) = d.model.classes[ci].difficulty else { continue }
+        let keyed: Vec<(i64, i64)> = []
+        for e in mv.ents[ci] { keyed.push((0 - f(d.sol, e), e)) }
+        keyed.sort()
+        let out: Vec<i64> = []
+        for kv in keyed { out.push(kv.1) }
+        mv.ents[ci] = out
+    }
+    mv
+}
+
+fn max_list_len<S, C>(d: Director<S, C>, lv: u64) -> u64 {
+    let m: u64 = 0
+    for l in d.sol.lists[lv] { m = std.num.max(m, l.len()) }
+    m
+}
+
+fn gcd(a: u64, b: u64) -> u64 { if b == 0 { a } else { gcd(b, a % b) } }
+
+/// Moves sampled at random per step for selectors that have no ordered form (pillar, sublist,
+/// k-opt and ruin-and-recreate moves).
+const SAMPLES: u64 = 100
+
+pub fn Neighbourhood.build<S, C>(d: Director<S, C>, mv: Movable, sels: Vec<Selector>, order: SelectionOrder, mut rng: std.rand.Rng) -> Neighbourhood {
+    let blocks: Vec<Block> = []
+    for sel in sels {
+        match sel.kind {
+            .Change => {
+                for v in 0..d.model.vars.len() {
+                    if sel.var >= 0 && sel.var.to_u64() != v { continue }
+                    let c = d.model.vars[v].class
+                    if sel.class >= 0 && sel.class != c.to_i64() { continue }
+                    let nv = d.model.value_count(v.to_u32()) + if d.model.vars[v].nullable { 1 } else { 0 }
+                    blocks.push(Block { kind: .Change, id: v.to_u32(), n1: mv.ents[c.to_u64()].len(), n2: nv, n3: 1, sel })
+                }
+            },
+            .Swap => {
+                for c in 0..mv.ents.len() {
+                    if sel.class >= 0 && sel.class.to_u64() != c { continue }
+                    let n = mv.ents[c].len()
+                    if n < 2 { continue }
+                    blocks.push(Block { kind: .Swap, id: c.to_u32(), n1: n, n2: n, n3: 1, sel })
+                }
+            },
+            .ListChange => {
+                for lv in 0..d.model.lists.len() {
+                    if sel.list >= 0 && sel.list.to_u64() != lv { continue }
+                    let nv = d.model.classes[d.model.lists[lv].value_class.to_u64()].count
+                    blocks.push(Block { kind: .ListChange, id: lv.to_u32(), n1: nv, n2: mv.owners[lv].len(), n3: max_list_len(d, lv) + 1, sel })
+                }
+            },
+            .ListSwap => {
+                for lv in 0..d.model.lists.len() {
+                    if sel.list >= 0 && sel.list.to_u64() != lv { continue }
+                    let nv = d.model.classes[d.model.lists[lv].value_class.to_u64()].count
+                    blocks.push(Block { kind: .ListSwap, id: lv.to_u32(), n1: nv, n2: nv, n3: 1, sel })
+                }
+            },
+            .TwoOpt => {
+                for lv in 0..d.model.lists.len() {
+                    if sel.list >= 0 && sel.list.to_u64() != lv { continue }
+                    let ml = max_list_len(d, lv)
+                    blocks.push(Block { kind: .TwoOpt, id: lv.to_u32(), n1: mv.owners[lv].len(), n2: ml, n3: ml + 1, sel })
+                }
+            },
+            _ => { blocks.push(Block { kind: sel.kind, id: 0, n1: SAMPLES, n2: 1, n3: 1, sel }) },
+        }
+    }
+    let total: u64 = 0
+    for b in blocks { total += b.n1 * b.n2 * b.n3 }
+    let mult: u64 = 1
+    let add: u64 = 0
+    if order == .Shuffled && total > 1 {
+        // A multiplier coprime with the total makes k -> (mult * k + add) % total a permutation.
+        for _ in 0..64 {
+            // Below 2^31 so mult * k stays in u64 for neighbourhoods under 2^32 moves.
+            let m = 1 + rng.below(std.num.min(total - 1, 2147483647))
+            if gcd(m, total) == 1 {
+                mult = m
+                break
+            }
+        }
+        add = rng.below(total)
+    }
+    Neighbourhood { blocks, total, mult, add }
+}
+
+/// The `k`-th index of the walk.
+pub fn Neighbourhood.index(n: Neighbourhood, k: u64) -> u64 {
+    if n.mult == 1 && n.add == 0 { return k }
+    (n.mult * k % n.total + n.add) % n.total
+}
+
+/// The move at index `i`, or `.None` when that slot holds no doable move.
+pub fn Neighbourhood.at<S, C>(n: Neighbourhood, d: Director<S, C>, mv: Movable, i: u64, mut rng: std.rand.Rng) -> Option<Move> {
+    let k = i
+    for b in n.blocks {
+        let size = b.n1 * b.n2 * b.n3
+        if k >= size {
+            k -= size
+            continue
+        }
+        let x1 = k / (b.n2 * b.n3)
+        let x2 = (k / b.n3) % b.n2
+        let x3 = k % b.n3
+        let m: Option<Move> = match b.kind {
+            .Change => {
+                let c = d.model.vars[b.id.to_u64()].class
+                let e = mv.ents[c.to_u64()][x1]
+                let count = d.model.value_count(b.id)
+                let to = if x2 == count { UNASSIGNED } else { x2.to_i64() }
+                .Some(Move.change(b.id, e, to))
+            },
+            .Swap => {
+                if x1 >= x2 { return .None }
+                let list = mv.ents[b.id.to_u64()]
+                .Some(Move.swap(b.id, list[x1], list[x2]))
+            },
+            .ListChange => {
+                let lv = b.id
+                let li = lv.to_u64()
+                let v = x1.to_i64()
+                let te = mv.owners[li][x2]
+                let o = d.sol.owner[li][x1]
+                if o == UNASSIGNED {
+                    .Some(.List(.Assign { lv, v, te, ti: x3 }))
+                } else {
+                    .Some(.List(.Change { lv, fe: o, fi: d.sol.pos[li][x1].to_u64(), te, ti: x3 }))
+                }
+            },
+            .ListSwap => {
+                if x1 >= x2 { return .None }
+                let li = b.id.to_u64()
+                let oa = d.sol.owner[li][x1]
+                let ob = d.sol.owner[li][x2]
+                if oa == UNASSIGNED || ob == UNASSIGNED { return .None }
+                .Some(.List(.Swap { lv: b.id, e1: oa, i1: d.sol.pos[li][x1].to_u64(), e2: ob, i2: d.sol.pos[li][x2].to_u64() }))
+            },
+            .TwoOpt => {
+                let e = mv.owners[b.id.to_u64()][x1]
+                .Some(.List(.TwoOpt { lv: b.id, e, i: x2, j: x3 }))
+            },
+            _ => b.sel.random_move(d, mv, mut rng),
+        }
+        let .Some(x) = m else { return .None }
+        return if d.is_doable(x) { .Some(x) } else { .None }
+    }
+    .None
+}

@@ -24,6 +24,9 @@ pub struct Selector {
     k: u64 = 3,
     /// How many values a ruin-and-recreate move takes out (0: up to 5, at random).
     ruin: u64 = 0,
+    /// Pick entities in proportion to their class's selection weight
+    /// (`Model.set_selection_weight`) instead of uniformly.
+    probabilistic: bool = false,
 }
 
 pub fn Selector.change() -> Selector { Selector { kind: .Change } }
@@ -126,6 +129,23 @@ fn random_value<S, C>(d: Director<S, C>, var: u32, mut rng: std.rand.Rng) -> i64
 }
 
 fn rand_elem(xs: Vec<i64>, mut rng: std.rand.Rng) -> i64 { xs[rng.below(xs.len())] }
+
+/// An entity of `list` (class `c`): uniform, or weighted when the selector is probabilistic and
+/// the class has a selection weight.
+fn pick_ent<S, C>(d: Director<S, C>, c: u32, list: Vec<i64>, sel: Selector, mut rng: std.rand.Rng) -> i64 {
+    if !sel.probabilistic { return rand_elem(list, mut rng) }
+    let .Some(w) = d.model.classes[c.to_u64()].weight else { return rand_elem(list, mut rng) }
+    let total: u64 = 0
+    for e in list { total += std.num.max(w(d.sol, e), 0).to_u64() }
+    if total == 0 { return rand_elem(list, mut rng) }
+    let x = rng.below(total)
+    let acc: u64 = 0
+    for e in list {
+        acc += std.num.max(w(d.sol, e), 0).to_u64()
+        if x < acc { return e }
+    }
+    list[list.len() - 1]
+}
 
 /// Entities of the movable list that share every listed variable's value with `e`.
 fn pillar_of<S, C>(d: Director<S, C>, list: Vec<i64>, vars: Vec<u32>, e: i64) -> Vec<i64> {
@@ -282,14 +302,15 @@ pub fn Selector.random_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable,
                 let v = pick_var(d, mv, sel, mut rng)
                 if v < 0 { return .None }
                 let var = v.to_u32()
-                let e = rand_elem(mv.ents[d.model.vars[v.to_u64()].class.to_u64()], mut rng)
+                let c = d.model.vars[v.to_u64()].class
+                let e = pick_ent(d, c, mv.ents[c.to_u64()], sel, mut rng)
                 .Some(Move.change(var, e, random_value(d, var, mut rng)))
             },
             .Swap => {
                 let c = pick_class(mv, sel, 2, mut rng)
                 if c < 0 { return .None }
                 let list = mv.ents[c.to_u64()]
-                let a = rand_elem(list, mut rng)
+                let a = pick_ent(d, c.to_u32(), list, sel, mut rng)
                 let b = rand_elem(list, mut rng)
                 .Some(Move.swap(c.to_u32(), a, b))
             },
@@ -297,8 +318,9 @@ pub fn Selector.random_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable,
                 let v = pick_var(d, mv, sel, mut rng)
                 if v < 0 { return .None }
                 let var = v.to_u32()
-                let list = mv.ents[d.model.vars[v.to_u64()].class.to_u64()]
-                let e = rand_elem(list, mut rng)
+                let c = d.model.vars[v.to_u64()].class
+                let list = mv.ents[c.to_u64()]
+                let e = pick_ent(d, c, list, sel, mut rng)
                 let p = sub_pillar(pillar_of(d, list, [var], e), sel.max_pillar, mut rng)
                 .Some(.PillarChange { var, ents: p, to: random_value(d, var, mut rng) })
             },
