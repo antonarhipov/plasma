@@ -621,7 +621,7 @@ fn local_search<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, ls: Lo
     let acc = AcceptorState.new(ls.acceptor, step_score)
     let limit = std.num.max(ls.accepted_count_limit, 1)
     // Ends a step that found nothing acceptable, so termination gets checked.
-    let max_selected: u64 = std.num.max(limit * 100, 10000)
+    let max_selected: u64 = if limit > std.u64.MAX / 100 { std.u64.MAX } else { std.num.max(limit * 100, 10000) }
     while !phase_done(mut r, term, mut p, d.score_calc_count) {
         let gradient = std.num.max(term.gradient(p, now(), d.score_calc_count), r.term.gradient(r.p, now(), d.score_calc_count))
         let winner: Option<(Move, Score)> = .None

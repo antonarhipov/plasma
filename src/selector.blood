@@ -16,6 +16,9 @@ pub struct Selector {
     class: i64 = -1,
     /// Upper bound on sub-pillar size for pillar moves (0: no bound).
     max_pillar: u64 = 0,
+    /// Pillar moves take random sub-pillars (Timefold's `subPillarType` ALL). Without them,
+    /// whole pillars only (NONE), which ordered selection enumerates like Timefold.
+    sub_pillars: bool = true,
     /// Restricts list moves to one list variable (-1: any).
     list: i64 = -1,
     /// Upper bound on sublist length (0: no bound).

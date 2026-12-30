@@ -27,8 +27,9 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
   Hill Climbing; forager accepted count limit and pick early; random tie breaking. Selection
   order: random, original, shuffled, sorted (by difficulty); probabilistic entity selection by
   weight. Under non-random orders change, swap, list change, list swap, sublist change, sublist
-  swap, 2-opt and k-opt moves are enumerated; pillar moves stay random, as in Timefold ("a
-  `pillarSelector` only supports JIT random selection").
+  swap, 2-opt and k-opt moves are enumerated. So are pillar moves without sub-pillars
+  (`Selector.sub_pillars: false`, Timefold's `subPillarType` NONE), the only pillar case Timefold
+  enumerates. With sub-pillars, pillar moves stay random, as in Timefold.
 - **Moves**: change, swap, pillar change, pillar swap, ruin and recreate (basic variables);
   list change, list swap, sublist change, sublist swap (both with reversal), 2-opt, k-opt
   (any k; on one entity's list, like Timefold's `KOptListMove`, which "selects an entity, remove
@@ -78,6 +79,13 @@ Getting there took these fixes:
   in both directions, and so does ORIGINAL swap (Timefold builds two entity selectors).
 - The default construction heuristic is Timefold's default: entities most difficult first,
   values weakest first.
+- ORIGINAL change on a nullable variable tries unassigned first, as Timefold's null-allowing
+  value range.
+
+With pillar moves added (change, swap, whole-pillar change and pillar swap, ORIGINAL, no
+accepted limit, so every step evaluates the whole neighbourhood of about 10,000 moves), step 0
+accepts exactly as many moves as Timefold on employee seeds 1-3, and the traces agree until
+the first tie. Pillar moves win most of the early steps on both sides.
 
 Construction heuristics are deterministic, so they are compared assignment by assignment
 (bench `ch` mode, `ch:<TYPE>` on employees). The solutions are identical for:

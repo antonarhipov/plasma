@@ -134,3 +134,32 @@ test "a shuffled walk is uniform over first positions" {
         assert c < 1200
     }
 }
+
+test "whole-pillar moves are enumerated in pillar order" {
+    // Rows 0 0 1 1 1 2 on six queens: pillars {0,1} {2,3,4} {5}.
+    let m = qmodel(6)
+    let s = bloodfold.Sol.new(m, Queens { n: 6 })
+    let rows: Vec<i64> = [0, 0, 1, 1, 1, 2]
+    for e in 0..6 { s.assign(0, e.to_i64(), rows[e]) }
+    let d = bloodfold.Director.new(move m, move s, qcalc())
+    let mv = bloodfold.Movable.of(d)
+    let r = std.rand.seeded(0)
+    let pc = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector { kind: .PillarChange, sub_pillars: false }], .Original, mut r)
+    // Three pillars times six rows, less each pillar's own row.
+    let moves: Vec<bloodfold.Move> = []
+    for k in 0..pc.total {
+        if pc.at(d, mv, k, mut r) is .Some(x) { moves.push(x) }
+    }
+    assert moves.len() == 15
+    if moves[0] is .PillarChange { var, ents, to } {
+        assert ents == [0, 1]
+        assert to == 1
+    } else { assert false }
+    let ps = bloodfold.Neighbourhood.build(d, mv, [bloodfold.Selector { kind: .PillarSwap, sub_pillars: false }], .Original, mut r)
+    let swaps: u64 = 0
+    for k in 0..ps.total {
+        if ps.at(d, mv, k, mut r) is .Some(_) { swaps += 1 }
+    }
+    // Ordered pairs of distinct pillars, both directions.
+    assert swaps == 6
+}

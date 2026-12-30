@@ -214,7 +214,7 @@ public class EmployeeBench {
             return;
         }
         SolverConfig cfg = config().withTerminationConfig(new TerminationConfig().withSecondsSpentLimit(secs));
-        if (args.length > 3 && args[3].equals("tabu")) {
+        if (args.length > 3 && (args[3].equals("tabu") || args[3].equals("tabu-pillar"))) {
             // Timefold's documented tabu search: entity tabu 7, 1000 accepted moves per step,
             // change and swap moves in ORIGINAL order.
             var change = new ai.timefold.solver.core.config.heuristic.selector.move.generic.ChangeMoveSelectorConfig();
@@ -222,12 +222,22 @@ public class EmployeeBench {
             var swap = new ai.timefold.solver.core.config.heuristic.selector.move.generic.SwapMoveSelectorConfig();
             swap.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
             var union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(change, swap);
+            if (args[3].equals("tabu-pillar")) {
+                // Whole pillars only (subPillarType NONE), the one case Timefold enumerates in order.
+                var pc = new ai.timefold.solver.core.config.heuristic.selector.move.generic.PillarChangeMoveSelectorConfig();
+                pc.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+                pc.setSubPillarType(ai.timefold.solver.core.config.heuristic.selector.move.generic.SubPillarType.NONE);
+                var ps = new ai.timefold.solver.core.config.heuristic.selector.move.generic.PillarSwapMoveSelectorConfig();
+                ps.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
+                ps.setSubPillarType(ai.timefold.solver.core.config.heuristic.selector.move.generic.SubPillarType.NONE);
+                union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(change, swap, pc, ps);
+            }
             union.setSelectionOrder(ai.timefold.solver.core.config.heuristic.selector.common.SelectionOrder.ORIGINAL);
             var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig();
             ls.setMoveSelectorConfig(union);
             ls.setAcceptorConfig(new ai.timefold.solver.core.config.localsearch.decider.acceptor.LocalSearchAcceptorConfig().withEntityTabuSize(7));
             var forager = new ai.timefold.solver.core.config.localsearch.decider.forager.LocalSearchForagerConfig();
-            forager.setAcceptedCountLimit(1000);
+            forager.setAcceptedCountLimit(args[3].equals("tabu-pillar") ? Integer.MAX_VALUE : 1000);
             ls.setForagerConfig(forager);
             if (args.length > 6) ls.setTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
             cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));

@@ -16,7 +16,7 @@ pub enum SelectionOrder {
 
 /// A run of moves of one selector: `n1 * n2 * n3` indexes decoded by `Neighbourhood.at`.
 @derive(Copy)
-struct Block { kind: SelectorKind, id: u32, n1: u64, n2: u64, n3: u64, sel: Selector }
+struct Block { kind: SelectorKind, id: u32, n1: u64, n2: u64, n3: u64, sel: Selector, base: u64 = 0 }
 
 /// The moves of one step, addressed by index; built lazily from the selectors.
 pub struct Neighbourhood {
@@ -26,6 +26,30 @@ pub struct Neighbourhood {
     /// Lazy Fisher-Yates: the slots swapped so far (slot -> move index); absent slots hold
     /// their own index.
     swapped: Map<u64, u64>,
+    /// Whole pillars of the enumerated pillar blocks; a block's run starts at its `base`.
+    pillars: Vec<Vec<i64>>,
+}
+
+/// Movable entities grouped by the values of `vars`, in order of first appearance (Timefold's
+/// pillar supply).
+fn group_pillars<S, C>(d: Director<S, C>, ents: Vec<i64>, vars: Vec<u32>) -> Vec<Vec<i64>> {
+    let out: Vec<Vec<i64>> = []
+    for e in ents {
+        let found = false
+        for i in 0..out.len() {
+            let same = true
+            for v in vars {
+                if d.sol.val(v, out[i][0]) != d.sol.val(v, e) { same = false }
+            }
+            if same {
+                out[i].push(e)
+                found = true
+                break
+            }
+        }
+        if !found { out.push([e]) }
+    }
+    out
 }
 
 /// Movable entities in the order `order` asks for.
@@ -102,6 +126,7 @@ const SAMPLES: u64 = 100
 
 pub fn Neighbourhood.build<S, C>(d: Director<S, C>, mv: Movable, sels: Vec<Selector>, order: SelectionOrder, mut rng: std.rand.Rng) -> Neighbourhood {
     let blocks: Vec<Block> = []
+    let pillars: Vec<Vec<i64>> = []
     for sel in sels {
         match sel.kind {
             .Change => {
@@ -175,17 +200,50 @@ pub fn Neighbourhood.build<S, C>(d: Director<S, C>, mv: Movable, sels: Vec<Selec
                     blocks.push(Block { kind: .KOpt, id: lv.to_u32(), n1: mv.owners[lv].len(), n2: cuts, n3: orders, sel })
                 }
             },
+            .PillarChange => {
+                if sel.sub_pillars {
+                    blocks.push(Block { kind: sel.kind, id: 0, n1: SAMPLES, n2: 1, n3: 1, sel })
+                } else {
+                    for v in 0..d.model.vars.len() {
+                        if sel.var >= 0 && sel.var.to_u64() != v { continue }
+                        let c = d.model.vars[v].class
+                        if sel.class >= 0 && sel.class != c.to_i64() { continue }
+                        let ps = group_pillars(d, mv.ents[c.to_u64()], [v.to_u32()])
+                        let base = pillars.len()
+                        let np = ps.len()
+                        for p in move ps { pillars.push(p) }
+                        let nv = d.model.value_count(v.to_u32()) + if d.model.vars[v].nullable { 1 } else { 0 }
+                        blocks.push(Block { kind: .PillarChange, id: v.to_u32(), n1: np, n2: nv, n3: 1, sel, base })
+                    }
+                }
+            },
+            .PillarSwap => {
+                if sel.sub_pillars {
+                    blocks.push(Block { kind: sel.kind, id: 0, n1: SAMPLES, n2: 1, n3: 1, sel })
+                } else {
+                    for c in 0..mv.ents.len() {
+                        if sel.class >= 0 && sel.class.to_u64() != c { continue }
+                        if d.model.class_vars[c].is_empty() { continue }
+                        let ps = group_pillars(d, mv.ents[c], d.model.class_vars[c].clone())
+                        let base = pillars.len()
+                        let np = ps.len()
+                        for p in move ps { pillars.push(p) }
+                        if np < 2 { continue }
+                        blocks.push(Block { kind: .PillarSwap, id: c.to_u32(), n1: np, n2: np, n3: 1, sel, base })
+                    }
+                }
+            },
             _ => { blocks.push(Block { kind: sel.kind, id: 0, n1: SAMPLES, n2: 1, n3: 1, sel }) },
         }
     }
     let total: u64 = 0
     for b in blocks { total += b.n1 * b.n2 * b.n3 }
-    Neighbourhood { blocks, total, shuffled: order == .Shuffled, swapped: Map.new() }
+    Neighbourhood { blocks, total, shuffled: order == .Shuffled, swapped: Map.new(), pillars }
 }
 
 /// An empty neighbourhood (for random selection, which doesn't walk one).
 pub fn Neighbourhood.empty() -> Neighbourhood {
-    Neighbourhood { blocks: [], total: 0, shuffled: false, swapped: Map.new() }
+    Neighbourhood { blocks: [], total: 0, shuffled: false, swapped: Map.new(), pillars: [] }
 }
 
 /// The `k`-th move index of the walk; call it for k = 0, 1, 2, ... in order.
@@ -216,8 +274,9 @@ pub fn Neighbourhood.at<S, C>(n: Neighbourhood, d: Director<S, C>, mv: Movable, 
             .Change => {
                 let c = d.model.vars[b.id.to_u64()].class
                 let e = mv.ents[c.to_u64()][x1]
-                let count = d.model.value_count(b.id)
-                let to = if x2 == count { UNASSIGNED } else { x2.to_i64() }
+                // A nullable variable's values start with unassigned, as Timefold's original
+                // value iterator.
+                let to = if d.model.vars[b.id.to_u64()].nullable { x2.to_i64() - 1 } else { x2.to_i64() }
                 .Some(Move.change(b.id, e, to))
             },
             .Swap => {
@@ -304,6 +363,19 @@ pub fn Neighbourhood.at<S, C>(n: Neighbourhood, d: Director<S, C>, mv: Movable, 
                 let masks = 1 << (k - 1)
                 let order = nth_permutation(k - 1, x3 / masks)
                 .Some(.List(.KOpt { lv: b.id, e, cuts, order, rev: x3 % masks }))
+            },
+            .PillarChange => {
+                if b.sel.sub_pillars { b.sel.random_move(d, mv, mut rng) } else {
+                    let p = n.pillars[b.base + x1].clone()
+                    let to = if d.model.vars[b.id.to_u64()].nullable { x2.to_i64() - 1 } else { x2.to_i64() }
+                    if d.sol.val(b.id, p[0]) == to { .None } else { .Some(.PillarChange { var: b.id, ents: p, to }) }
+                }
+            },
+            .PillarSwap => {
+                // Ordered pairs, both directions (two pillar selectors in Timefold).
+                if b.sel.sub_pillars { b.sel.random_move(d, mv, mut rng) }
+                else if x1 == x2 { .None }
+                else { .Some(.PillarSwap { class: b.id, a: n.pillars[b.base + x1].clone(), b: n.pillars[b.base + x2].clone() }) }
             },
             _ => b.sel.random_move(d, mv, mut rng),
         }

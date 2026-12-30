@@ -62,7 +62,15 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
         else { .FirstFit }
     let ls_steps: u64 = 0
     if std.sys.Env.arg(6) is .Some(a) { ls_steps = std.num.parse_u64(a) ?? 0 }
-    let tabu = if std.sys.Env.arg(3) is .Some(a) { a == "tabu" } else { false }
+    let pillar = ch_arg == "tabu-pillar"
+    let tabu = ch_arg == "tabu" || pillar
+    let sels: Vec<bloodfold.Selector> = if pillar {
+        [
+            bloodfold.Selector { kind: .Change }, bloodfold.Selector { kind: .Swap },
+            bloodfold.Selector { kind: .PillarChange, sub_pillars: false },
+            bloodfold.Selector { kind: .PillarSwap, sub_pillars: false },
+        ]
+    } else { [] }
     let phases: Vec<bloodfold.Phase> = if tabu {
         // The same tabu search as the Java side: entity tabu 7, 1000 accepted moves per step,
         // change and swap moves in original order.
@@ -70,8 +78,9 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
             .Construction(bloodfold.Construction {}),
             .LocalSearch(bloodfold.LocalSearch {
                 acceptor: bloodfold.Acceptor.tabu(7),
-                accepted_count_limit: 1000,
+                accepted_count_limit: if pillar { std.u64.MAX } else { 1000 },
                 order: .Original,
+                selectors: sels,
                 term: bloodfold.Termination { steps: ls_steps },
             }),
         ]
