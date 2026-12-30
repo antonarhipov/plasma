@@ -37,19 +37,30 @@ pub enum ConstructionPickEarly {
 @derive(Copy, std.Eq, std.Show)
 pub enum LocalSearchPickEarly { Never, FirstBestScoreImproving, FirstLastStepScoreImproving }
 
+/// A construction heuristic phase: gives every unassigned variable a value, one entity at a
+/// time, each to its best value at that moment.
 @derive(Copy)
 pub struct Construction {
     /// Timefold's default: entities most difficult first, values weakest first, each falling
     /// back to declaration order when the model sets no difficulty or strength.
     kind: ConstructionKind = .WeakestFitDecreasing,
+    /// Take the first value that is good enough instead of trying them all.
     pick_early: ConstructionPickEarly = .Never,
     term: Termination = Termination {},
 }
 
+/// A local search phase: each step evaluates moves from the selectors and takes one the
+/// acceptor accepts.
 pub struct LocalSearch {
+    /// Which moves a step may take (Timefold's default: late acceptance with 400 entries).
     acceptor: Acceptor = .LateAcceptance(400),
+    /// A step ends after this many accepted moves and takes the best of them (Timefold's
+    /// forager `acceptedCountLimit`; tabu search usually wants 1000).
     accepted_count_limit: u64 = 1,
+    /// End a step early on the first improving move.
     pick_early: LocalSearchPickEarly = .Never,
+    /// The move selectors, picked at random by weight. Empty means the defaults: change and swap
+    /// for basic variables; list change, list swap and 2-opt for list variables.
     selectors: Vec<Selector> = [],
     /// How each step walks the neighbourhood.
     order: SelectionOrder = .Random,
@@ -78,10 +89,17 @@ pub enum Phase {
     Exhaustive { ex: Exhaustive },
 }
 
+/// How to solve: the phases to run, when to stop, and the random seed.
 pub struct SolverConfig<S> {
+    /// The phases, in order. Empty means `default_phases()`.
     phases: Vec<Phase> = [],
+    /// When the whole solve stops (each phase can have its own `term` too). With no limit set,
+    /// local search never ends: set at least one.
     term: Termination = Termination {},
+    /// Seed of the random streams. The same seed, model and data give the same moves, as in
+    /// Timefold (whose default seed is also 0).
     seed: u64 = 0,
+    /// Extra score-corruption checks, for testing constraints (see `EnvMode`).
     env: EnvMode = .Reproducible,
     /// Called with every new best solution (Timefold's best solution event).
     on_best: Option<fn(Sol<S>, Score)> = .None,
@@ -89,7 +107,9 @@ pub struct SolverConfig<S> {
     on_fact_change: Option<fn(mut Sol<S>, move FactChange)> = .None,
 }
 
-/// The default: First Fit, then Late Acceptance with change and swap moves.
+/// The default phases, as Timefold's: construction (weakest fit decreasing, which is first fit
+/// when the model sets no difficulty or strength), then late acceptance with the default moves.
+/// Without a termination, the local search runs until stopped.
 pub fn default_phases() -> Vec<Phase> {
     [
         .Construction(Construction {}),

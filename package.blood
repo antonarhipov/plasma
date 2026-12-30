@@ -1,4 +1,7 @@
 Package {
     name: "plasma"
     version: "0.1.0"
+    // The solver touches no host resources; SolverManager takes tasks from its caller.
+    caps: []
+    test_caps: [.Scheduler]
 }
