@@ -1,0 +1,28 @@
+namespace bloodfold.bench.scores
+
+fn print_line(s: str) needs { std.sys.Stdio } {
+    let line = s.clone()
+    line.push("\n")
+    let _ = std.sys.Stdio.write_out(line) ?? ()
+}
+
+/// Score arithmetic, text, comparison and feasibility on pseudo-random pairs of every score
+/// type, matched line for line by bench/java ScoreBench (same MINSTD generator).
+pub fn main() needs { std.sys.Stdio } {
+    let x: i64 = 1
+    let kinds: Vec<bloodfold.ScoreKind> = [.Simple, .HardSoft, .HardMediumSoft, .Bendable { hard: 2, soft: 3 }, .HardSoftDecimal { scale: 2 }]
+    for k in kinds {
+        for _ in 0..200 {
+            let a = bloodfold.Score.zero(k)
+            let b = bloodfold.Score.zero(k)
+            for i in 0..k.levels() {
+                x = (x * 48271) % 2147483647
+                a.l[i] = x % 21 - 10
+                x = (x * 48271) % 2147483647
+                b.l[i] = x % 21 - 10
+            }
+            let c: i64 = match a.cmp_scores(b) { .Less => -1, .Equal => 0, .Greater => 1 }
+            print_line("${a.to_text()} ${b.to_text()} ${a.add(b).to_text()} ${a.sub(b).to_text()} ${a.mul(-3).to_text()} ${a.negate().to_text()} $c ${a.is_feasible()}")
+        }
+    }
+}

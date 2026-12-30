@@ -114,6 +114,12 @@ only when the model declares that scores only drop as variables get assigned
 bloodfold always pruned, which is unsound for employee scheduling: assigning a shift lifts the
 unassigned penalty.
 
+Score types (bench `bloodfold.bench.scores.main`, Java `bench.ScoreBench`): 200 pseudo-random
+pairs each of simple, hard/soft, hard/medium/soft, bendable (2 hard, 3 soft) and hard/soft
+decimal (scale 2) scores. Text, add, subtract, multiply, negate, comparison and feasibility
+give the same output on all 1000 lines. One fix came out of it: an all-zero decimal score
+prints `0hard/0soft`, because Timefold returns its scale-0 ZERO constant.
+
 Score explanation: Timefold 2.x CE refuses `SolutionManager.analyze()` ("A commercial feature
 'Score analysis' was requested"), so constraint analysis and indictments are now Enterprise
 features there, and bloodfold's `matches`, `indictments` and `summary` go beyond CE 2.x. What

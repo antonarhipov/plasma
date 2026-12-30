@@ -209,9 +209,11 @@ pub fn Score.to_text(s: Score) -> str {
             out.push("soft")
         },
         .HardSoftDecimal(scale) => {
-            push_decimal(mut out, s.l[0], scale)
+            // Timefold's all-zero decimal score is its ZERO constant, at scale 0.
+            let sc = if s.l[0] == 0 && s.l[1] == 0 { 0 } else { scale }
+            push_decimal(mut out, s.l[0], sc)
             out.push("hard/")
-            push_decimal(mut out, s.l[1], scale)
+            push_decimal(mut out, s.l[1], sc)
             out.push("soft")
         },
         .Bendable { hard, soft } => {
