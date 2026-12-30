@@ -29,11 +29,20 @@ public class EmployeeBench {
     public record Unavailable(int employee, int day) {}
     public record Preference(int employee, int day, int kind) {}
 
-    @PlanningEntity
+    /** Difficulty: the required skill (higher is more difficult). */
+    public static class ShiftDifficulty implements java.util.Comparator<Shift> {
+        public int compare(Shift a, Shift b) { return Integer.compare(a.skill, b.skill); }
+    }
+    /** Strength: the number of skills (more is stronger). */
+    public static class EmployeeStrength implements java.util.Comparator<Employee> {
+        public int compare(Employee a, Employee b) { return Integer.compare(Integer.bitCount(a.skills()), Integer.bitCount(b.skills())); }
+    }
+
+    @PlanningEntity(comparatorClass = ShiftDifficulty.class)
     public static class Shift {
         @PlanningId public int id;
         public int day, start, end, skill;
-        @PlanningVariable(allowsUnassigned = true) public Employee employee;
+        @PlanningVariable(allowsUnassigned = true, comparatorClass = EmployeeStrength.class) public Employee employee;
         public Shift() {}
         Shift(int id, int day, int start, int end, int skill) { this.id = id; this.day = day; this.start = start; this.end = end; this.skill = skill; }
         public Employee getEmployee() { return employee; }
@@ -190,9 +199,10 @@ public class EmployeeBench {
             ls.setForagerConfig(forager);
             cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
         }
-        if (args.length > 3 && args[3].equals("ch")) {
+        if (args.length > 3 && args[3].startsWith("ch")) {
+            String type = args[3].equals("ch") ? "FIRST_FIT" : args[3].substring(3);
             var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig()
-                    .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
+                    .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.valueOf(type));
             cfg.setPhaseConfigList(List.of(ch));
         }
         var solver = SolverFactory.<Roster>create(cfg).buildSolver();

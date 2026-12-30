@@ -38,8 +38,19 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let f = bloodfold.examples.employees.generate(30, 14, seed)
     print_line(checksums(f))
     let m = bloodfold.examples.employees.model(f)
+    m.set_difficulty(bloodfold.examples.employees.SHIFT, shift_difficulty)
+    m.set_strength(bloodfold.examples.employees.V_EMP, employee_strength)
     let s = bloodfold.Sol.new(m, move f)
-    let ch_only = if std.sys.Env.arg(3) is .Some(a) { a == "ch" } else { false }
+    let ch_arg = if std.sys.Env.arg(3) is .Some(a) { a.clone() } else { "" }
+    let ch_only = std.text.starts_with(ch_arg, "ch")
+    let kind: bloodfold.ConstructionKind = if ch_arg == "ch:FIRST_FIT_DECREASING" { .FirstFitDecreasing }
+        else if ch_arg == "ch:WEAKEST_FIT" { .WeakestFit }
+        else if ch_arg == "ch:WEAKEST_FIT_DECREASING" { .WeakestFitDecreasing }
+        else if ch_arg == "ch:STRONGEST_FIT" { .StrongestFit }
+        else if ch_arg == "ch:STRONGEST_FIT_DECREASING" { .StrongestFitDecreasing }
+        else if ch_arg == "ch:ALLOCATE_TO_VALUE_FROM_QUEUE" { .AllocateToValueFromQueue }
+        else if ch_arg == "ch:CHEAPEST_INSERTION" { .CheapestInsertion }
+        else { .FirstFit }
     let tabu = if std.sys.Env.arg(3) is .Some(a) { a == "tabu" } else { false }
     let phases: Vec<bloodfold.Phase> = if tabu {
         // The same tabu search as the Java side: entity tabu 7, 1000 accepted moves per step,
@@ -52,7 +63,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                 order: .Original,
             }),
         ]
-    } else if ch_only { [.Construction(bloodfold.Construction {})] } else { [] }
+    } else if ch_only { [.Construction(bloodfold.Construction { kind })] } else { [] }
     let cfg = bloodfold.SolverConfig<bloodfold.examples.employees.Staff> { term: bloodfold.Termination.spent_seconds(secs), phases }
     let r = bloodfold.solve(move m, move s, bloodfold.examples.employees.constraints(), cfg)
     let ms = std.num.max(r.stats.spent_ms, 1)
@@ -101,4 +112,15 @@ fn random_assignment(seed: u64) needs { std.sys.Stdio } {
     let d = bloodfold.Director.new(move m, move s, bloodfold.examples.employees.constraints())
     print_line("bloodfold score ${d.score().to_text()}")
     for c in d.calc.cons { print_line("  ${c.name}: ${c.total.to_text()}") }
+}
+
+fn shift_difficulty(s: bloodfold.Sol<bloodfold.examples.employees.Staff>, e: i64) -> i64 { s.facts.skill[e.to_u64()] }
+
+fn employee_strength(s: bloodfold.Sol<bloodfold.examples.employees.Staff>, x: i64) -> i64 {
+    let k = s.facts.skills[x.to_u64()]
+    let n: i64 = 0
+    for b in 0..8 {
+        if (k >> b.to_i64()) & 1 == 1 { n += 1 }
+    }
+    n
 }

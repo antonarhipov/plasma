@@ -170,6 +170,23 @@ fn Run.step_done<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, d: Director
     }
 }
 
+/// A construction step: like Timefold, the working solution becomes the best solution at
+/// every step (a more complete assignment may score worse than a partial one).
+fn Run.construction_step<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, d: Director<S, C>, score: Score) {
+    r.p.steps += 1
+    p.steps += 1
+    p.best = score
+    p.best_step = p.steps
+    p.best_ns = now()
+    r.best = score
+    r.best_vars = d.sol.vars.clone()
+    if !d.model.lists.is_empty() { r.best_lists = d.sol.lists.clone() }
+    r.p.best = score
+    r.p.best_step = r.p.steps
+    r.p.best_ns = now()
+    if r.on_best is .Some(f) { f(d.sol, score) }
+}
+
 fn Run.note_corruption<S>(mut r: Run<S>, what: str, expected: Score, got: Score) {
     r.corruptions += 1
     if r.note.is_empty() {
@@ -468,7 +485,7 @@ fn construct_lists<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: 
                 let .Some(w) = best else { return }
                 let _ = d.insert_best(lv, open[w.0])
                 let sc = d.score()
-                r.step_done(mut p, d, sc)
+                r.construction_step(mut p, d, sc)
                 let _ = open.swap_remove(w.0) ?? 0
             }
         } else {
@@ -476,7 +493,60 @@ fn construct_lists<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: 
                 if phase_done(mut r, c.term, mut p, d.score_calc_count) { return }
                 let _ = d.insert_best(lv, v)
                 let sc = d.score()
-                r.step_done(mut p, d, sc)
+                r.construction_step(mut p, d, sc)
+            }
+        }
+    }
+}
+
+/// Allocate To Value From Queue: values in turn (cycling), each to its best open entity, until
+/// every entity is assigned. Per variable, in name order.
+fn allocate_values<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: Construction, queue: Vec<Pending>) {
+    let p = Progress.start(now(), d.score_calc_count, d.score())
+    let classes: Vec<u32> = []
+    for pe in queue {
+        if !classes.contains(pe.class) { classes.push(pe.class) }
+    }
+    for cl in classes {
+        for v in vars_by_name(d.model, cl) {
+            let n = d.model.value_count(v)
+            if n == 0 { continue }
+            // The value queue: weakest first when the variable has a strength (stable).
+            let order: Vec<i64> = []
+            for i in 0..n { order.push(i.to_i64()) }
+            if d.model.vars[v.to_u64()].strength is .Some(f) {
+                let keyed: Vec<(i64, i64)> = []
+                for x in order { keyed.push((f(d.sol, x), x)) }
+                keyed.sort()
+                order.clear()
+                for kv in keyed { order.push(kv.1) }
+            }
+            let x: u64 = 0
+            loop {
+                if phase_done(mut r, c.term, mut p, d.score_calc_count) { return }
+                let val = order[x]
+                x = (x + 1) % n
+                let best: Option<(i64, Score)> = .None
+                for pe in queue {
+                    if pe.class != cl || d.sol.val(v, pe.e) != UNASSIGNED { continue }
+                    if !d.allowed(v, pe.e, val) { continue }
+                    let s = r.evaluate(mut p, mut d, Move.change(v, pe.e, val))
+                    let better = if best is .Some(b) { s.better_than(b.1) } else { true }
+                    if better { best = .Some((pe.e, s)) }
+                }
+                let .Some(w) = best else {
+                    // No open entity takes this value: done when none is open at all.
+                    let any = false
+                    for pe in queue {
+                        if pe.class == cl && d.sol.val(v, pe.e) == UNASSIGNED { any = true }
+                    }
+                    if !any { break }
+                    continue
+                }
+                let _ = d.do_move(Move.change(v, w.0, val))
+                let sc = d.score()
+                r.construction_step(mut p, d, sc)
+                if r.env == .StepAssert { check_score(mut r, mut d, "construction step") }
             }
         }
     }
@@ -487,12 +557,13 @@ fn construct_basic<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: 
     let last = d.score()
     let queue = pending_entities(d, c.kind)
     if c.kind == .CheapestInsertion {
-        let open = queue
+        // Entities most difficult first, values weakest first (Timefold's pooled placer).
+        let open = pending_entities(d, .FirstFitDecreasing)
         while !open.is_empty() {
             if phase_done(mut r, c.term, mut p, d.score_calc_count) { return }
             let best: Option<(u64, Move, Score)> = .None
             for i in 0..open.len() {
-                let ms = entity_moves(d, open[i], c.kind)
+                let ms = entity_moves(d, open[i], .WeakestFit)
                 if best_of(mut r, mut p, mut d, ms, .Never, last) is .Some(b) {
                     let better = if best is .Some(cur) { b.1.better_than(cur.2) } else { true }
                     if better { best = .Some((i, b.0.clone(), b.1)) }
@@ -501,33 +572,15 @@ fn construct_basic<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: 
             let .Some(w) = best else { return }
             let _ = d.do_move(w.1)
             last = d.score()
-            r.step_done(mut p, d, last)
-            let _ = open.swap_remove(w.0) ?? open[0]
+            r.construction_step(mut p, d, last)
+            // Keep entity order: ties go to the first entity, as in Timefold.
+            let _ = open.remove(w.0) ?? open[0]
         }
         return
     }
     if c.kind == .AllocateToValueFromQueue {
-        let open = queue
-        // Round-robin over the values of each pending entity's first open variable.
-        let vi: u64 = 0
-        while !open.is_empty() {
-            if phase_done(mut r, c.term, mut p, d.score_calc_count) { return }
-            let best: Option<(u64, Move, Score)> = .None
-            for i in 0..open.len() {
-                let ms = entity_moves(d, open[i], c.kind)
-                if ms.is_empty() { continue }
-                let m = ms[vi % ms.len()].clone()
-                let s = r.evaluate(mut p, mut d, m)
-                let better = if best is .Some(cur) { s.better_than(cur.2) } else { true }
-                if better { best = .Some((i, m, s)) }
-            }
-            vi += 1
-            let .Some(w) = best else { return }
-            let _ = d.do_move(w.1)
-            last = d.score()
-            r.step_done(mut p, d, last)
-            let _ = open.swap_remove(w.0) ?? open[0]
-        }
+        // Entities most difficult first, like the value queue's weakest-first order.
+        allocate_values(mut r, mut d, c, pending_entities(d, .FirstFitDecreasing))
         return
     }
     for pe in queue {
@@ -536,7 +589,7 @@ fn construct_basic<S, C: ScoreCalc<S>>(mut r: Run<S>, mut d: Director<S, C>, c: 
         if best_of(mut r, mut p, mut d, ms, c.pick_early, last) is .Some(b) {
             let _ = d.do_move(b.0)
             last = d.score()
-            r.step_done(mut p, d, last)
+            r.construction_step(mut p, d, last)
             if r.env == .StepAssert { check_score(mut r, mut d, "construction step") }
         }
     }

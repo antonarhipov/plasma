@@ -62,6 +62,25 @@ assignments that violate every constraint exactly as bloodfold does. Under the s
 configuration (entity tabu, accepted count limit, ORIGINAL selection order) both reach the same
 best scores on employee scheduling.
 
+Construction heuristics are deterministic, so they are compared assignment by assignment
+(bench `ch` mode, `ch:<TYPE>` on employees). The solutions are identical for:
+
+| Heuristic | School | Routing (list) | Employees (seeds 1-4) |
+|---|---|---|---|
+| FIRST_FIT | same | same (seeds 1-5) | same |
+| FIRST_FIT_DECREASING | | | same |
+| WEAKEST_FIT, WEAKEST_FIT_DECREASING | | | same |
+| STRONGEST_FIT, STRONGEST_FIT_DECREASING | | | same |
+| ALLOCATE_TO_VALUE_FROM_QUEUE | | | same |
+| CHEAPEST_INSERTION | | | same |
+
+Matching them took four fixes, each one a tie-break or ordering rule Timefold follows: the
+cartesian product runs over an entity's variables in name order; list insertion tries each
+entity's start, then right after each assigned value, in value order; every construction step
+becomes the best solution, even when it scores worse than the partial one; and the pooled
+placers (value queue, cheapest insertion) take entities most difficult first and values weakest
+first.
+
 ## Different by design
 
 - Objects are indices, not Java objects; facts live in a user type `S`, variable values in
