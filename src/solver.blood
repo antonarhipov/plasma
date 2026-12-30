@@ -378,6 +378,8 @@ fn pending_entities<S, C>(d: Director<S, C>, kind: ConstructionKind) -> Vec<Pend
 /// Candidate values of `var` for entity `e`, in the order the heuristic tries them.
 fn candidate_values<S, C>(d: Director<S, C>, var: u32, e: i64, kind: ConstructionKind) -> Vec<i64> {
     let vals: Vec<i64> = []
+    // Unassigned first, as Timefold's null-allowing value range iterates.
+    if d.model.vars[var.to_u64()].nullable { vals.push(UNASSIGNED) }
     let n = d.model.value_count(var)
     for x in 0..n {
         if d.allowed(var, e, x.to_i64()) { vals.push(x.to_i64()) }
@@ -388,15 +390,16 @@ fn candidate_values<S, C>(d: Director<S, C>, var: u32, e: i64, kind: Constructio
         if d.model.vars[var.to_u64()].strength is .Some(f) {
             let keyed: Vec<(i64, i64)> = []
             for x in vals {
+                if x == UNASSIGNED { continue }
                 let k = f(d.sol, x)
                 keyed.push((if strongest { 0 - k } else { k }, x))
             }
             keyed.sort()
             vals.clear()
+            if d.model.vars[var.to_u64()].nullable { vals.push(UNASSIGNED) }
             for kv in keyed { vals.push(kv.1) }
         }
     }
-    if d.model.vars[var.to_u64()].nullable { vals.push(UNASSIGNED) }
     vals
 }
 

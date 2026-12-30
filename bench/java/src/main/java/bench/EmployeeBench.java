@@ -248,6 +248,13 @@ public class EmployeeBench {
             if (!type.equals("DEFAULT")) ch.setConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.valueOf(type));
             cfg.setPhaseConfigList(List.of(ch));
         }
+        if (args.length > 3 && args[3].equals("rr")) {
+            // Ruin and recreate only (default 5 to 20 entities), default late acceptance.
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig()
+                    .withMoveSelectorConfig(new ai.timefold.solver.core.config.heuristic.selector.move.generic.RuinRecreateMoveSelectorConfig());
+            if (args.length > 6) ls.setTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
+            cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
+        }
         if (args.length > 3 && args[3].startsWith("ex:")) {
             var ex = new ai.timefold.solver.core.config.exhaustivesearch.ExhaustiveSearchPhaseConfig()
                     .withExhaustiveSearchType(ai.timefold.solver.core.config.exhaustivesearch.ExhaustiveSearchType.valueOf(args[3].substring(3)));

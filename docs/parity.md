@@ -120,6 +120,16 @@ decimal (scale 2) scores. Text, add, subtract, multiply, negate, comparison and 
 give the same output on all 1000 lines. One fix came out of it: an all-zero decimal score
 prints `0hard/0soft`, because Timefold returns its scale-0 ZERO constant.
 
+Ruin and recreate follows Timefold's selector. The ruined entities (or list values) are always
+drawn at random, under every selection order, because Timefold builds their selector with
+random order regardless of config. The count is uniform in min(5, n) to min(20, n) for basic
+variables and min(5, n) to min(40, n) for list variables. Each slot gets as many draws as the
+count to find a new entity, else there is no move. Recreating puts the entities back with
+the queued entity placer: variables in name order, unassigned first. With ruin and recreate as
+the only move (late acceptance, 2000 steps, bench `rr`), the employee best scores over seeds
+1-5 are -43, -41, -47, -40 and -13 soft for bloodfold, and -18, -40, -44, -36 and -41 for
+Timefold. Those are two random samples of the same search, averaging -36.8 and -35.8.
+
 Score explanation: Timefold 2.x CE refuses `SolutionManager.analyze()` ("A commercial feature
 'Score analysis' was requested"), so constraint analysis and indictments are now Enterprise
 features there, and bloodfold's `matches`, `indictments` and `summary` go beyond CE 2.x. What
@@ -149,8 +159,6 @@ employee assignments, every constraint's total equals bloodfold's.
   `SolverJob` trait): Blood won't move a `Model` or a function pointer across tasks. Results
   come back as plain data; `Sol.load(result)` puts one into a solution of the same problem. Fact changes are data (`FactChange`) applied
   by a function in the config, not closures as in Timefold.
-- Ruin-and-recreate picks its ruined values at random by design, so under non-random orders
-  it is sampled, 100 moves per step, rather than enumerated.
 
 ## Out of scope
 

@@ -25,7 +25,8 @@ pub struct Selector {
     max_sub: u64 = 0,
     /// Cut points of a k-opt move.
     k: u64 = 3,
-    /// How many values a ruin-and-recreate move takes out (0: up to 5, at random).
+    /// How many entities or values a ruin-and-recreate move takes out (0: Timefold's default,
+    /// 5 to 20 entities or 5 to 40 list values, at random).
     ruin: u64 = 0,
     /// Pick entities in proportion to their class's selection weight
     /// (`Model.set_selection_weight`) instead of uniformly.
@@ -182,6 +183,15 @@ fn is_list_kind(k: SelectorKind) -> bool {
 
 fn rand_upto(n: u64, mut rng: std.rand.Rng) -> u64 { rng.below(n + 1) }
 
+/// How many entities or values a ruin-and-recreate move takes out: `sel.ruin` when set, else
+/// uniform in min(5, n)..=min(max, n) (Timefold's defaults: 20 for basic, 40 for list).
+fn ruin_count(sel: Selector, n: u64, max: u64, mut rng: std.rand.Rng) -> u64 {
+    if sel.ruin > 0 { return std.num.min(sel.ruin, n) }
+    let lo = std.num.min(5, n)
+    let hi = std.num.min(max, n)
+    lo + rng.below(hi - lo + 1)
+}
+
 /// A random list move for `sel`.
 fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: std.rand.Rng) -> Option<Move> {
     if d.model.lists.is_empty() { return .None }
@@ -275,12 +285,21 @@ fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: std.r
             .KOpt { lv, e, cuts, order, rev }
         },
         _ => {
-            let k = if sel.ruin > 0 { sel.ruin } else { 1 + rng.below(5) }
+            let k = ruin_count(sel, nv, 40, mut rng)
+            if k == 0 { return .None }
             let values: Vec<i64> = []
-            for _ in 0..(k * 3) {
-                if values.len() >= k { break }
-                let v = rng.below(nv).to_i64()
-                if d.sol.owner[li][v.to_u64()] != UNASSIGNED && !values.contains(v) { values.push(v) }
+            for _ in 0..k {
+                // Up to k draws per slot for a new assigned value, as Timefold; else no move.
+                let found = false
+                for _ in 0..k {
+                    let v = rng.below(nv).to_i64()
+                    if d.sol.owner[li][v.to_u64()] != UNASSIGNED && !values.contains(v) {
+                        values.push(v)
+                        found = true
+                        break
+                    }
+                }
+                if !found { return .None }
             }
             .RuinRecreate { lv, values }
         },
@@ -342,14 +361,24 @@ pub fn Selector.random_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable,
                 let c = pick_class(mv, sel, 1, mut rng)
                 if c < 0 { return .None }
                 let list = mv.ents[c.to_u64()]
-                let k = if sel.ruin > 0 { sel.ruin } else { 1 + rng.below(5) }
+                let k = ruin_count(sel, list.len(), 20, mut rng)
+                if k == 0 { return .None }
                 let ents: Vec<i64> = []
-                for _ in 0..(k * 3) {
-                    if ents.len() >= k { break }
-                    let e = rand_elem(list, mut rng)
-                    if !ents.contains(e) { ents.push(e) }
+                let ok = true
+                for _ in 0..k {
+                    // Up to k draws per slot for a new entity, as Timefold; else no move.
+                    let found = false
+                    for _ in 0..k {
+                        let e = rand_elem(list, mut rng)
+                        if !ents.contains(e) {
+                            ents.push(e)
+                            found = true
+                            break
+                        }
+                    }
+                    if !found { ok = false }
                 }
-                .Some(.RuinRecreate { class: c.to_u32(), ents })
+                if ok { .Some(.RuinRecreate { class: c.to_u32(), ents }) } else { .None }
             },
             _ => .None,
         }

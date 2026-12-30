@@ -319,13 +319,16 @@ pub fn Director.do_move<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: Move) -> M
 
 /// Gives entity `e` its best combination of values (all its variables are unassigned).
 fn Director.recreate_entity<S, C: ScoreCalc<S>>(mut d: Director<S, C>, class: u32, e: i64) {
-    let combos: Vec<Vec<Move>> = [[]]
-    for v in d.model.class_vars[class.to_u64()] {
+    // Timefold's queued entity placer: variables in name order, a nullable variable's values
+    // starting with unassigned.
+    let combos: Vec<Vec<Move>> = []
+    combos.push([])
+    for v in vars_by_name(d.model, class) {
         let vals: Vec<i64> = []
+        if d.model.vars[v.to_u64()].nullable { vals.push(UNASSIGNED) }
         for x in 0..d.model.value_count(v) {
             if d.allowed(v, e, x.to_i64()) { vals.push(x.to_i64()) }
         }
-        if d.model.vars[v.to_u64()].nullable { vals.push(UNASSIGNED) }
         let next: Vec<Vec<Move>> = []
         for c in combos {
             for x in vals {

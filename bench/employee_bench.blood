@@ -62,6 +62,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
         else { .FirstFit }
     let ls_steps: u64 = 0
     if std.sys.Env.arg(6) is .Some(a) { ls_steps = std.num.parse_u64(a) ?? 0 }
+    let rr = ch_arg == "rr"
     let pillar = ch_arg == "tabu-pillar"
     let tabu = ch_arg == "tabu" || pillar
     let sels: Vec<bloodfold.Selector> = if pillar {
@@ -81,6 +82,15 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                 accepted_count_limit: if pillar { std.u64.MAX } else { 1000 },
                 order: .Original,
                 selectors: sels,
+                term: bloodfold.Termination { steps: ls_steps },
+            }),
+        ]
+    } else if rr {
+        // Ruin and recreate only (Timefold defaults: 5 to 20 shifts), late acceptance.
+        [
+            .Construction(bloodfold.Construction {}),
+            .LocalSearch(bloodfold.LocalSearch {
+                selectors: [bloodfold.Selector { kind: .BasicRuinRecreate }],
                 term: bloodfold.Termination { steps: ls_steps },
             }),
         ]
