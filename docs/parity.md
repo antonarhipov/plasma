@@ -130,6 +130,14 @@ the only move (late acceptance, 2000 steps, bench `rr`), the employee best score
 1-5 are -43, -41, -47, -40 and -13 soft for bloodfold, and -18, -40, -44, -36 and -41 for
 Timefold. Those are two random samples of the same search, averaging -36.8 and -35.8.
 
+Real-time planning is a warm start in both solvers: after a problem change the solver restarts
+from the best solution, with pinned entities fixed and only unassigned ones constructed. Bench
+`partial` reads a starting roster from stdin. It used random rosters 1-3 (a quarter of shifts
+unassigned), pinning every fifth shift, some of them unassigned. First fit, the default and
+cheapest insertion construct the same solution as Timefold on all three. Tabu search from the
+warm start (whole neighbourhood, pinned shifts excluded) accepts the same number of moves at
+every step until the first tie.
+
 Score explanation: Timefold 2.x CE refuses `SolutionManager.analyze()` ("A commercial feature
 'Score analysis' was requested"), so constraint analysis and indictments are now Enterprise
 features there, and bloodfold's `matches`, `indictments` and `summary` go beyond CE 2.x. What

@@ -36,7 +36,10 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     }
     let secs: u64 = 10
     if std.sys.Env.arg(0) is .Some(a) { secs = std.num.parse_u64(a) ?? 10 }
-    let dump = if std.sys.Env.arg(1) is .Some(a) { a == "dump" } else { false }
+    // `partial` reads a starting roster from stdin (`S shift employee`, `P shift` to pin it)
+    // and dumps the result, like Timefold's warm start after a problem change.
+    let partial = if std.sys.Env.arg(1) is .Some(a) { a == "partial" } else { false }
+    let dump = if std.sys.Env.arg(1) is .Some(a) { a == "dump" || a == "partial" } else { false }
     let seed: u64 = 1
     if std.sys.Env.arg(2) is .Some(a) { seed = std.num.parse_u64(a) ?? 1 }
     let ne: u64 = 30
@@ -49,6 +52,18 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     m.set_difficulty(bloodfold.examples.employees.SHIFT, shift_difficulty)
     m.set_strength(bloodfold.examples.employees.V_EMP, employee_strength)
     let s = bloodfold.Sol.new(m, move f)
+    if partial {
+        let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX) ?? std.bytes.Bytes.new()
+        let text = bytes.to_str() ?? ""
+        for line in text.split("\n") {
+            let p = std.text.trim(line).split(" ")
+            if p.len() == 3 && p[0] == "S" {
+                s.assign(bloodfold.examples.employees.V_EMP, std.num.parse_i64(p[1]) ?? 0, std.num.parse_i64(p[2]) ?? -1)
+            } else if p.len() == 2 && p[0] == "P" {
+                s.pin(bloodfold.examples.employees.SHIFT, std.num.parse_i64(p[1]) ?? 0, true)
+            }
+        }
+    }
     let ch_arg = if std.sys.Env.arg(3) is .Some(a) { a.clone() } else { "" }
     let ch_only = std.text.starts_with(ch_arg, "ch")
     let kind: bloodfold.ConstructionKind = if ch_arg == "ch:FIRST_FIT_DECREASING" { .FirstFitDecreasing }

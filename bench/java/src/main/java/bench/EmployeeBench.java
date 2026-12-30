@@ -41,6 +41,7 @@ public class EmployeeBench {
     @PlanningEntity(comparatorClass = ShiftDifficulty.class)
     public static class Shift {
         @PlanningId public int id;
+        @ai.timefold.solver.core.api.domain.entity.PlanningPin public boolean pinned;
         public int day, start, end, skill;
         @PlanningVariable(allowsUnassigned = true, comparatorClass = EmployeeStrength.class) public Employee employee;
         public Shift() {}
@@ -213,6 +214,19 @@ public class EmployeeBench {
             System.out.println("timefold score " + sm.update(problem));
             return;
         }
+        if (args.length > 1 && args[1].equals("partial")) {
+            // A starting roster from stdin: "S shift employee" (-1 unassigned), "P shift" pins it.
+            var in = new java.util.Scanner(System.in);
+            while (in.hasNextLine()) {
+                String[] p = in.nextLine().trim().split(" ");
+                if (p.length == 3 && p[0].equals("S")) {
+                    int e = Integer.parseInt(p[2]);
+                    problem.shifts.get(Integer.parseInt(p[1])).employee = e < 0 ? null : problem.employees.get(e);
+                } else if (p.length == 2 && p[0].equals("P")) {
+                    problem.shifts.get(Integer.parseInt(p[1])).pinned = true;
+                }
+            }
+        }
         SolverConfig cfg = config().withTerminationConfig(new TerminationConfig().withSecondsSpentLimit(secs));
         if (args.length > 3 && (args[3].equals("tabu") || args[3].equals("tabu-pillar"))) {
             // Timefold's documented tabu search: entity tabu 7, 1000 accepted moves per step,
@@ -266,7 +280,7 @@ public class EmployeeBench {
         long ms = (System.nanoTime() - t0) / 1_000_000;
         System.out.println("score " + best.score);
         System.out.println("spent " + ms + " ms");
-        if (args.length > 1 && args[1].equals("dump")) {
+        if (args.length > 1 && (args[1].equals("dump") || args[1].equals("partial"))) {
             for (Shift s : best.shifts) System.out.println("S " + s.id + " " + (s.employee == null ? -1 : s.employee.id()));
         }
     }
