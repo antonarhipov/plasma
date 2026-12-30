@@ -148,11 +148,19 @@ public class SchoolBench {
                 .withEntityClasses(Lesson.class)
                 .withConstraintProviderClass(Constraints.class)
                 .withTerminationConfig(new TerminationConfig().withSecondsSpentLimit(secs));
+        if (args.length > 3 && args[3].equals("ch")) {
+            var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig()
+                    .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
+            cfg.setPhaseConfigList(List.of(ch));
+        }
         var solver = SolverFactory.<Timetable>create(cfg).buildSolver();
         long t0 = System.nanoTime();
         Timetable best = solver.solve(problem);
         long ms = (System.nanoTime() - t0) / 1_000_000;
         System.out.println("score " + best.score);
         System.out.println("spent " + ms + " ms");
+        if (args.length > 1 && args[1].equals("dump")) {
+            for (Lesson l : best.lessons) System.out.println("L " + l.id + " " + l.timeslot.id() + " " + l.room.id());
+        }
     }
 }

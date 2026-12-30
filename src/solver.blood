@@ -375,9 +375,21 @@ fn candidate_values<S, C>(d: Director<S, C>, var: u32, e: i64, kind: Constructio
 }
 
 /// The cartesian product of change moves over the entity's unassigned variables.
+/// An entity's variables in name order: Timefold builds its construction cartesian product
+/// over the variables sorted by name, so ties break the same way.
+fn vars_by_name<S>(m: Model<S>, class: u32) -> Vec<u32> {
+    let keyed: Vec<(str, u32)> = []
+    for v in m.class_vars[class.to_u64()] { keyed.push((m.vars[v.to_u64()].name.clone(), v)) }
+    keyed.sort()
+    let out: Vec<u32> = []
+    for k in keyed { out.push(k.1) }
+    out
+}
+
 fn entity_moves<S, C>(d: Director<S, C>, p: Pending, kind: ConstructionKind) -> Vec<Move> {
-    let combos: Vec<Vec<Move>> = [[]]
-    for v in d.model.class_vars[p.class.to_u64()] {
+    let combos: Vec<Vec<Move>> = []
+    combos.push([])
+    for v in vars_by_name(d.model, p.class) {
         if d.sol.val(v, p.e) != UNASSIGNED { continue }
         let vals = candidate_values(d, v, p.e, kind)
         let next: Vec<Vec<Move>> = []

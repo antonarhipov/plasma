@@ -142,7 +142,9 @@ public class VrpBench {
     public static void main(String[] args) {
         long secs = args.length > 0 ? Long.parseLong(args[0]) : 10;
         long seed = args.length > 2 ? Long.parseLong(args[2]) : 1;
-        Plan problem = generate(8, 120, seed);
+        int nv = args.length > 4 ? Integer.parseInt(args[4]) : 8;
+        int nc = args.length > 5 ? Integer.parseInt(args[5]) : 120;
+        Plan problem = generate(nv, nc, seed);
         System.out.println("demand checksum " + problem.visits.stream().mapToInt(v -> v.demand).sum()
                 + ", due checksum " + problem.visits.stream().mapToInt(v -> v.due).sum());
         if (args.length > 1 && args[1].equals("score")) {
@@ -159,8 +161,13 @@ public class VrpBench {
             System.out.println("timefold score " + sm.update(problem));
             return;
         }
-        var solver = SolverFactory.<Plan>create(config()
-                .withTerminationConfig(new TerminationConfig().withSecondsSpentLimit(secs))).buildSolver();
+        SolverConfig cfg = config().withTerminationConfig(new TerminationConfig().withSecondsSpentLimit(secs));
+        if (args.length > 3 && args[3].equals("ch")) {
+            var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig()
+                    .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
+            cfg.setPhaseConfigList(List.of(ch));
+        }
+        var solver = SolverFactory.<Plan>create(cfg).buildSolver();
         long t0 = System.nanoTime();
         Plan best = solver.solve(problem);
         long ms = (System.nanoTime() - t0) / 1_000_000;

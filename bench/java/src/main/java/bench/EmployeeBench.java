@@ -190,6 +190,11 @@ public class EmployeeBench {
             ls.setForagerConfig(forager);
             cfg.setPhaseConfigList(List.of(new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig(), ls));
         }
+        if (args.length > 3 && args[3].equals("ch")) {
+            var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig()
+                    .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
+            cfg.setPhaseConfigList(List.of(ch));
+        }
         var solver = SolverFactory.<Roster>create(cfg).buildSolver();
         long t0 = System.nanoTime();
         Roster best = solver.solve(problem);

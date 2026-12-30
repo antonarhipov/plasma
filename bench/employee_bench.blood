@@ -39,6 +39,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     print_line(checksums(f))
     let m = bloodfold.examples.employees.model(f)
     let s = bloodfold.Sol.new(m, move f)
+    let ch_only = if std.sys.Env.arg(3) is .Some(a) { a == "ch" } else { false }
     let tabu = if std.sys.Env.arg(3) is .Some(a) { a == "tabu" } else { false }
     let phases: Vec<bloodfold.Phase> = if tabu {
         // The same tabu search as the Java side: entity tabu 7, 1000 accepted moves per step,
@@ -51,7 +52,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                 order: .Original,
             }),
         ]
-    } else { [] }
+    } else if ch_only { [.Construction(bloodfold.Construction {})] } else { [] }
     let cfg = bloodfold.SolverConfig<bloodfold.examples.employees.Staff> { term: bloodfold.Termination.spent_seconds(secs), phases }
     let r = bloodfold.solve(move m, move s, bloodfold.examples.employees.constraints(), cfg)
     let ms = std.num.max(r.stats.spent_ms, 1)

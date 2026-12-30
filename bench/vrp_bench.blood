@@ -27,7 +27,11 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let dump = if std.sys.Env.arg(1) is .Some(a) { a == "dump" } else { false }
     let seed: u64 = 1
     if std.sys.Env.arg(2) is .Some(a) { seed = std.num.parse_u64(a) ?? 1 }
-    let f = bloodfold.examples.vrp.generate(8, 120, seed)
+    let nv: u64 = 8
+    let nc: u64 = 120
+    if std.sys.Env.arg(4) is .Some(a) { nv = std.num.parse_u64(a) ?? 8 }
+    if std.sys.Env.arg(5) is .Some(a) { nc = std.num.parse_u64(a) ?? 120 }
+    let f = bloodfold.examples.vrp.generate(nv, nc, seed)
     let sum: i64 = 0
     for d in f.demand { sum += d }
     let due: i64 = 0
@@ -35,8 +39,10 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     print_line("demand checksum $sum, due checksum $due")
     let m = bloodfold.examples.vrp.model(f)
     let s = bloodfold.Sol.new(m, move f)
+    let ch_only = if std.sys.Env.arg(3) is .Some(a) { a == "ch" } else { false }
     let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
         term: bloodfold.Termination.spent_seconds(secs),
+        phases: if ch_only { [.Construction(bloodfold.Construction {})] } else { [] },
     }
     let r = bloodfold.solve(move m, move s, bloodfold.examples.vrp.constraints(), cfg)
     let ms = std.num.max(r.stats.spent_ms, 1)
@@ -44,7 +50,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     print_line("spent ${r.stats.spent_ms} ms, steps ${r.stats.steps}, moves ${r.stats.moves}")
     print_line("moves/s ${r.stats.moves * 1000 / ms}")
     if dump {
-        for e in 0..8 {
+        for e in 0..nv {
             let line = "R $e"
             for v in r.sol.list(bloodfold.examples.vrp.L_VISITS, e.to_i64()) { line.push(" $v") }
             print_line(line)
