@@ -1,0 +1,129 @@
+namespace bloodfold
+
+/// The planning domain of a facts type, declared on its fields like Timefold's annotations:
+///
+/// ```
+/// @derive(bloodfold.Domain)
+/// pub struct School {
+///     @bloodfold.Domain(fact: "Timeslot") ts_day: Vec<i64>,
+///     @bloodfold.Domain(fact: "Room") rooms: u64,
+///     @bloodfold.Domain(entity: "Lesson", vars: "timeslot:Timeslot room:Room") subject: Vec<i64>,
+/// }
+/// ```
+///
+/// `entity` / `fact` name a class whose size is the field's length (a `Vec`) or value (a
+/// `u64`). `vars` declares the entity's planning variables as `name:RangeClass`, with `?` after
+/// the name for a nullable one. `School.domain(f)` returns the `Model`.
+@deriver(bloodfold.derive_domain, uses: [bloodfold.domain_start, bloodfold.domain_entity, bloodfold.domain_fact, bloodfold.domain_var, bloodfold.domain_len, bloodfold.domain_count], attrs: bloodfold.DomainAttrs)
+pub trait Domain {
+    fn domain(f: Self) -> Model<Self>;
+}
+
+/// The keys a `@bloodfold.Domain(..)` field attribute accepts.
+pub struct DomainAttrs { entity: str = "", fact: str = "", vars: str = "" }
+
+pub fn domain_start<S>(f: S) -> Model<S> { Model.new<S>() }
+
+pub fn domain_entity<S>(move m: Model<S>, name: str, count: u64) -> Model<S> {
+    let _ = m.entity(name, count)
+    m
+}
+
+pub fn domain_fact<S>(move m: Model<S>, name: str, count: u64) -> Model<S> {
+    let _ = m.fact(name, count)
+    m
+}
+
+/// Adds variable `name` on class `class` over `range`, by class name (the deriver has checked
+/// that both exist).
+pub fn domain_var<S>(move m: Model<S>, name: str, class: str, range: str, nullable: bool) -> Model<S> {
+    let c = m.find_class(class) ?? 0
+    let r = m.find_class(range) ?? 0
+    let v = m.var(name, c, r)
+    if nullable { m.vars[v.to_u64()].nullable = true }
+    m
+}
+
+pub fn domain_len<T>(v: Vec<T>) -> u64 { v.len() }
+pub fn domain_count(n: u64) -> u64 { n }
+
+/// One declared variable: name, range class, nullable.
+struct VarSpec { name: str, range: str, nullable: bool }
+
+fn parse_vars(text: str) -> Vec<VarSpec> {
+    let out: Vec<VarSpec> = []
+    for part in text.split(" ") {
+        if part.is_empty() { continue }
+        let bits = part.split(":")
+        if bits.len() != 2 { continue }
+        let n = bits[0].clone()
+        let nullable = n.ends_with("?")
+        let name = if nullable { std.text.strip_suffix(n, "?") ?? n.clone() } else { n }
+        out.push(VarSpec { name, range: bits[1].clone(), nullable })
+    }
+    out
+}
+
+@budget(max_steps: 2000000)
+pub fn derive_domain(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let b = std.meta.builder(s)
+        let start = std.meta.declared_use(s, "bloodfold.domain_start")?
+        let ent = std.meta.declared_use(s, "bloodfold.domain_entity")?
+        let fact = std.meta.declared_use(s, "bloodfold.domain_fact")?
+        let var = std.meta.declared_use(s, "bloodfold.domain_var")?
+        let len = std.meta.declared_use(s, "bloodfold.domain_len")?
+        let cnt = std.meta.declared_use(s, "bloodfold.domain_count")?
+        let me = std.meta.param(mut b, 0)
+        let m = std.meta.fn_call(mut b, start, [std.meta.read_arg(me)])
+        // Classes first (in field order), then variables, so every name resolves.
+        let vars: Vec<(str, VarSpec)> = []
+        let names: Vec<str> = []
+        let var_field: Vec<str> = []
+        for f in s.fields() {
+            let en = std.meta.attr_str(f.attrs, "entity", "")?
+            let fa = std.meta.attr_str(f.attrs, "fact", "")?
+            if en.is_empty() && fa.is_empty() { continue }
+            let fe = std.meta.field_expr(mut b, std.meta.param(mut b, 0), f.name)
+            let size = if std.meta.is_u64(s, f.ty) {
+                std.meta.fn_call(mut b, cnt, [std.meta.read_arg(fe)])
+            } else {
+                std.meta.fn_call(mut b, len, [std.meta.read_arg(fe)])
+            }
+            if !en.is_empty() && !fa.is_empty() {
+                fail std.meta.Refused { field: f.name.clone(), reason: "a field declares either an entity or a fact class, not both" }
+            }
+            let cls = if en.is_empty() { fa.clone() } else { en.clone() }
+            if names.contains(cls) {
+                fail std.meta.Refused { field: f.name.clone(), reason: "class $cls is declared twice" }
+            }
+            names.push(cls.clone())
+            let callee = if en.is_empty() { fact } else { ent }
+            let nm = std.meta.str_lit(mut b, cls)
+            m = std.meta.fn_call(mut b, callee, [std.meta.CallArg { convention: .Move, value: m }, std.meta.read_arg(nm), std.meta.read_arg(size)])
+            if !en.is_empty() {
+                let specs = parse_vars(std.meta.attr_str(f.attrs, "vars", "")?)
+                for v in specs {
+                    vars.push((en.clone(), v.clone()))
+                    var_field.push(f.name.clone())
+                }
+            }
+        }
+        for i in 0..vars.len() {
+            if !names.contains(vars[i].1.range) {
+                let r = vars[i].1.range.clone()
+                fail std.meta.Refused { field: var_field[i].clone(), reason: "unknown range class $r" }
+            }
+        }
+        for cv in vars {
+            let a1 = std.meta.str_lit(mut b, cv.1.name)
+            let a2 = std.meta.str_lit(mut b, cv.0)
+            let a3 = std.meta.str_lit(mut b, cv.1.range)
+            let a4 = std.meta.bool_lit(mut b, cv.1.nullable)
+            m = std.meta.fn_call(mut b, var, [std.meta.CallArg { convention: .Move, value: m }, std.meta.read_arg(a1), std.meta.read_arg(a2), std.meta.read_arg(a3), std.meta.read_arg(a4)])
+        }
+        std.meta.emit_one(b, "domain", .Default, m)
+    } catch {
+        std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason },
+    }
+}

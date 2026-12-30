@@ -2,12 +2,15 @@
 /// Timefold school-timetabling quickstart; the data is generated).
 namespace bloodfold.examples.school
 
+/// The planning domain is declared on the fields (classes in field order: Lesson, Timeslot,
+/// Room), like Timefold's `@PlanningEntity` / `@PlanningVariable` annotations.
+@derive(bloodfold.Domain)
 pub struct School {
-    ts_day: Vec<i64>,
+    @bloodfold.Domain(entity: "Lesson", vars: "timeslot:Timeslot room:Room") subject: Vec<i64>,
+    @bloodfold.Domain(fact: "Timeslot") ts_day: Vec<i64>,
     ts_start: Vec<i64>,
     ts_end: Vec<i64>,
-    rooms: u64,
-    subject: Vec<i64>,
+    @bloodfold.Domain(fact: "Room") rooms: u64,
     teacher: Vec<i64>,
     group: Vec<i64>,
 }
@@ -39,15 +42,7 @@ pub fn generate(days: u64, slots: u64, rooms: u64, lessons: u64, teachers: u64, 
     s
 }
 
-pub fn model(s: School) -> bloodfold.Model<School> {
-    let m = bloodfold.Model.new<School>()
-    let _ = m.entity("Lesson", s.subject.len())
-    let _ = m.fact("Timeslot", s.ts_day.len())
-    let _ = m.fact("Room", s.rooms)
-    let _ = m.var("timeslot", LESSON, TIMESLOT)
-    let _ = m.var("room", LESSON, ROOM)
-    m
-}
+pub fn model(s: School) -> bloodfold.Model<School> { s.domain() }
 
 // Accessors on tuples (`a` is the left lesson, `b` the right one).
 pub fn ts(s: bloodfold.Sol<School>, t: bloodfold.Tuple) -> i64 { s.val(V_TS, t.a()) }

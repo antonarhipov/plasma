@@ -1,0 +1,31 @@
+namespace bloodfold.domain_tests
+
+@derive(bloodfold.Domain)
+pub struct Roster {
+    @bloodfold.Domain(fact: "Timeslot") ts_start: Vec<i64>,
+    @bloodfold.Domain(fact: "Room") rooms: u64,
+    @bloodfold.Domain(entity: "Lesson", vars: "timeslot:Timeslot room?:Room") teacher: Vec<i64>,
+    group: Vec<i64>,
+}
+
+test "derived domain matches the builder" {
+    let f = Roster { ts_start: [8, 9, 10, 11], rooms: 3, teacher: [0, 1, 0, 2, 1], group: [0, 0, 1, 1, 2] }
+    let m = f.domain()
+    assert m.classes.len() == 3
+    assert m.classes[0].name == "Timeslot"
+    assert m.classes[0].count == 4
+    assert m.classes[0].kind == .Fact
+    assert m.classes[1].name == "Room"
+    assert m.classes[1].count == 3
+    assert m.classes[2].name == "Lesson"
+    assert m.classes[2].kind == .Entity
+    assert m.classes[2].count == 5
+    assert m.vars.len() == 2
+    assert m.vars[0].name == "timeslot"
+    assert m.vars[0].class == 2
+    assert m.vars[0].range_class == 0
+    assert !m.vars[0].nullable
+    assert m.vars[1].name == "room"
+    assert m.vars[1].range_class == 1
+    assert m.vars[1].nullable
+}

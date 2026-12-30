@@ -57,8 +57,10 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
 - Objects are indices, not Java objects; facts live in a user type `S`, variable values in
   `Sol<S>`. There is no `@PlanningId` lookup: indices are the identity.
 - Configuration is code (`SolverConfig<S>`), not XML/YAML.
-- The domain is declared with builder calls (`Model.entity`, `Model.var`, ...) where Timefold
-  uses annotations. A Blood `@derive` could generate those calls; it would be sugar only.
+- The domain is declared on the facts type's fields with `@derive(bloodfold.Domain)` and
+  `@bloodfold.Domain(entity: .., fact: .., vars: ..)` attributes (the annotation equivalent,
+  checked at compile time), or with builder calls (`Model.entity`, `Model.var`, ...) for
+  anything the attributes don't cover: value ranges, shadows, list variables.
 - Constraint functions are top-level functions over `(Sol<S>, Tuple)`; Blood can't store
   capturing closures.
 - Tuple elements and collector results are `i64`. Load balance reports `n * sum((x - mean)^2)`

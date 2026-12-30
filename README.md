@@ -59,7 +59,7 @@ Full examples: [school timetabling](examples/school.blood),
 | Timefold | bloodfold |
 |---|---|
 | `@PlanningSolution` class | your facts type `S` plus `Sol<S>` (solver-owned variable values) |
-| `@PlanningEntity`, problem facts | `Model.entity`, `Model.fact` (objects are indices `0..count`) |
+| `@PlanningEntity`, problem facts | `@derive(bloodfold.Domain)` field attributes, or `Model.entity`, `Model.fact` (objects are indices `0..count`) |
 | `@PlanningVariable` (`allowsUnassigned`) | `Model.var`, `Model.nullable_var`, `Model.set_allowed` (entity value ranges) |
 | `@PlanningListVariable` | `Model.list_var`, `Model.allow_unassigned_values` |
 | `@ShadowVariable` | `Model.shadow` (same entity), `Model.list_shadow` (cascading, list order), `Model.owner_shadow` |
