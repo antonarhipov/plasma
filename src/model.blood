@@ -142,7 +142,7 @@ pub fn Model.find_var<S>(m: Model<S>, name: str) -> Option<u32> {
 }
 
 /// A fresh, fully unassigned solution for the model.
-pub fn Sol.new<S>(m: Model<S>, move facts: S) -> Sol<S> {
+pub fn Sol.new<S>(m: Model<S>, move facts: S) -> Sol<S> from { facts } {
     let vars: Vec<Vec<i64>> = []
     for v in m.vars {
         vars.push(Vec.filled<i64>(m.classes[v.class.to_u64()].count, UNASSIGNED))

@@ -177,7 +177,7 @@ fn Run.evaluate<S, C: ScoreCalc<S>>(mut r: Run<S>, mut p: Progress, mut d: Direc
 }
 
 /// Solves from the given solution (already-assigned variables are kept as a starting point).
-pub fn solve<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C, cfg: SolverConfig<S>) -> Solved<S, C> {
+pub fn solve<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C, cfg: SolverConfig<S>) -> Solved<S, C> from { model, sol, calc } {
     let d = Director.new(move model, move sol, move calc)
     let start = d.score()
     let r = Run<S> {

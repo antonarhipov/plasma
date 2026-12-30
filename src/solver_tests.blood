@@ -120,3 +120,24 @@ test "pinned entities stay put" {
     assert r.sol.val(V_ROW, 0) == 3
     assert r.score == bloodfold.Score.simple(0)
 }
+
+fn solve_size(n: u64) -> bloodfold.Score {
+    let m = queens_model(n)
+    let s = bloodfold.Sol.new(m, Queens { n })
+    let cfg = bloodfold.SolverConfig<Queens> {
+        term: bloodfold.Termination { best_score: .Some(bloodfold.Score.simple(0)), steps: 50000 },
+        seed: n,
+    }
+    bloodfold.solve(move m, move s, bloodfold.EasyCalc.new(conflicts), cfg).score
+}
+
+test "solve many problems in parallel" {
+    provide { std.tasks.PoolTasks } {
+        let sizes: Vec<u64> = [8, 9, 10, 11]
+        let scores = std.tasks.par_map(sizes) { n => solve_size(n) }
+        assert scores.len() == 4
+        for sc in scores {
+            assert sc == bloodfold.Score.simple(0)
+        }
+    }
+}

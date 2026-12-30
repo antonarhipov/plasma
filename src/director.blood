@@ -33,7 +33,7 @@ pub struct Director<S, C> {
     score_calc_count: u64,
 }
 
-pub fn Director.new<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C) -> Director<S, C> {
+pub fn Director.new<S, C: ScoreCalc<S>>(move model: Model<S>, move sol: Sol<S>, move calc: C) -> Director<S, C> from { model, sol, calc } {
     let d = Director<S, C> { model, sol, calc, init: 0, score_calc_count: 0 }
     d.reset()
     d
