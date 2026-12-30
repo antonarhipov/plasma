@@ -41,6 +41,8 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let s = bloodfold.Sol.new(m, move f)
     let ch_only = if std.sys.Env.arg(3) is .Some(a) { a == "ch" } else { false }
     let tabu = if std.sys.Env.arg(3) is .Some(a) { a == "tabu" } else { false }
+    // `lsr`: Timefold's default late acceptance over random list change and list swap.
+    let lsr = if std.sys.Env.arg(3) is .Some(a) { a == "lsr" } else { false }
     let ls_steps: u64 = 0
     if std.sys.Env.arg(6) is .Some(a) { ls_steps = std.num.parse_u64(a) ?? 0 }
     let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
@@ -54,6 +56,14 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                     acceptor: .Tabu { entity: 0, value: 7, mv: 0, undo_mv: 0, aspiration: true },
                     accepted_count_limit: 1000,
                     order: .Original,
+                    selectors: [bloodfold.Selector { kind: .ListChange }, bloodfold.Selector { kind: .ListSwap }],
+                    term: bloodfold.Termination { steps: ls_steps },
+                }),
+            ]
+        } else if lsr {
+            [
+                .Construction(bloodfold.Construction { kind: .FirstFit }),
+                .LocalSearch(bloodfold.LocalSearch {
                     selectors: [bloodfold.Selector { kind: .ListChange }, bloodfold.Selector { kind: .ListSwap }],
                     term: bloodfold.Termination { steps: ls_steps },
                 }),

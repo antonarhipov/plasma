@@ -167,6 +167,17 @@ public class VrpBench {
                     .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
             cfg.setPhaseConfigList(List.of(ch));
         }
+        if (args.length > 3 && args[3].equals("lsr")) {
+            // First fit, then default late acceptance over random list change and list swap.
+            var union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(
+                    new ai.timefold.solver.core.config.heuristic.selector.move.generic.list.ListChangeMoveSelectorConfig(),
+                    new ai.timefold.solver.core.config.heuristic.selector.move.generic.list.ListSwapMoveSelectorConfig());
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig().withMoveSelectorConfig(union)
+                    .withTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
+            var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig()
+                    .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
+            cfg.setPhaseConfigList(List.of(ch, ls));
+        }
         if (args.length > 3 && args[3].equals("tabu")) {
             // Value tabu 7, 1000 accepted moves per step, list change and list swap in ORIGINAL order.
             var change = new ai.timefold.solver.core.config.heuristic.selector.move.generic.list.ListChangeMoveSelectorConfig();

@@ -227,10 +227,36 @@ fn ruin_count(sel: Selector, n: u64, max: u64, mut rng: JRandom) -> u64 {
     lo + rng.below(hi - lo + 1)
 }
 
+/// A random value of list `li` that isn't pinned (and, with `assigned`, is in a list), as
+/// Timefold's filtered value selectors: draw over every value, again while filtered out.
+fn rand_list_value<S, C>(d: Director<S, C>, li: u64, assigned: bool, mut rng: JRandom) -> i64 {
+    let nv = d.sol.owner[li].len()
+    for _ in 0..nv * 10 {
+        let v = rng.below(nv)
+        let o = d.sol.owner[li][v]
+        if o == UNASSIGNED {
+            if !assigned { return v.to_i64() }
+        } else if d.sol.pos[li][v].to_u64() >= d.sol.pinned_prefix[li][o.to_u64()] {
+            return v.to_i64()
+        }
+    }
+    -1
+}
+
+/// Timefold's list swap of an assigned and an unassigned value: the assigned one leaves its
+/// list and the other takes its place.
+pub fn unassigned_swap<S, C>(d: Director<S, C>, lv: u32, a: i64, b: i64) -> Move {
+    let li = lv.to_u64()
+    let (inside, outside) = if d.sol.owner[li][a.to_u64()] == UNASSIGNED { (b, a) } else { (a, b) }
+    let e = d.sol.owner[li][inside.to_u64()]
+    let i = d.sol.pos[li][inside.to_u64()].to_u64()
+    .Multi { moves: [.List(.Unassign { lv, e, i }), .List(.Assign { lv, v: outside, te: e, ti: i })] }
+}
+
 /// A random list move for `sel`.
 fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: JRandom) -> Option<Move> {
     if d.model.lists.is_empty() { return .None }
-    let lv = if sel.list >= 0 { sel.list.to_u32() } else { rng.below(d.model.lists.len()).to_u32() }
+    let lv = if sel.list >= 0 { sel.list.to_u32() } else if d.model.lists.len() == 1 { 0 } else { rng.below(d.model.lists.len()).to_u32() }
     let li = lv.to_u64()
     let owners = mv.owners[li]
     if owners.is_empty() { return .None }
@@ -238,28 +264,45 @@ fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: JRand
     if nv == 0 { return .None }
     let lm: ListMove = match sel.kind {
         .ListChange => {
-            let v = rng.below(nv).to_i64()
-            let te = rand_elem(owners, mut rng)
+            // Timefold's random list change: a movable value, then a destination drawn over the
+            // entity starts, the slots right after assigned values and (if allowed) unassigned.
+            let v = rand_list_value(d, li, false, mut rng)
+            if v < 0 { return .None }
+            let unas = d.model.lists[li].allows_unassigned
+            let class = d.model.lists[li].class
+            let ne = d.model.classes[class.to_u64()].count
+            let r = rng.below(ne + nv + (if unas { 1 } else { 0 }))
+            let bound = if unas { ne + 1 } else { ne }
             let o = d.sol.owner[li][v.to_u64()]
-            if o == UNASSIGNED {
-                .Assign { lv, v, te, ti: rand_upto(d.sol.lists[li][te.to_u64()].len(), mut rng) }
+            let dest: Option<(i64, u64)> = if unas && r == 0 { .None } else if r < bound {
+                let e = rand_ent(d, class, owners, mut rng)
+                .Some((e, d.sol.pinned_prefix[li][e.to_u64()]))
             } else {
-                let fi = d.sol.pos[li][v.to_u64()].to_u64()
-                if d.model.lists[li].allows_unassigned && rng.below(20) == 0 {
-                    .Unassign { lv, e: o, i: fi }
-                } else {
-                    let tl = d.sol.lists[li][te.to_u64()].len()
-                    let room = if te == o { tl - 1 } else { tl }
-                    .Change { lv, fe: o, fi, te, ti: rand_upto(room, mut rng) }
-                }
+                let w = rand_list_value(d, li, unas, mut rng)
+                // Only a solution still under construction has unassigned values here.
+                if w < 0 || d.sol.owner[li][w.to_u64()] == UNASSIGNED { return .None }
+                // The raw index after w, used as the index after removal, as in Timefold.
+                .Some((d.sol.owner[li][w.to_u64()], d.sol.pos[li][w.to_u64()].to_u64() + 1))
+            }
+            if dest is .Some(t) {
+                if o == UNASSIGNED { .Assign { lv, v, te: t.0, ti: t.1 } }
+                else { .Change { lv, fe: o, fi: d.sol.pos[li][v.to_u64()].to_u64(), te: t.0, ti: t.1 } }
+            } else {
+                if o == UNASSIGNED { return .None }
+                .Unassign { lv, e: o, i: d.sol.pos[li][v.to_u64()].to_u64() }
             }
         },
         .ListSwap => {
-            let a = rng.below(nv).to_i64()
-            let b = rng.below(nv).to_i64()
+            let a = rand_list_value(d, li, false, mut rng)
+            if a < 0 { return .None }
+            let b = rand_list_value(d, li, false, mut rng)
+            if b < 0 || a == b { return .None }
             let oa = d.sol.owner[li][a.to_u64()]
             let ob = d.sol.owner[li][b.to_u64()]
-            if oa == UNASSIGNED || ob == UNASSIGNED { return .None }
+            if oa == UNASSIGNED && ob == UNASSIGNED { return .None }
+            if oa == UNASSIGNED || ob == UNASSIGNED {
+                return .Some(unassigned_swap(d, lv, a, b))
+            }
             .Swap { lv, e1: oa, i1: d.sol.pos[li][a.to_u64()].to_u64(), e2: ob, i2: d.sol.pos[li][b.to_u64()].to_u64() }
         },
         .SubListChange => {
@@ -344,15 +387,7 @@ fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: JRand
 
 /// Generates one random move for `sel`, or `.None` when it found no doable one.
 pub fn Selector.random_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: JRandom) -> Option<Move> {
-    if is_list_kind(sel.kind) {
-        for _ in 0..10 {
-            let m = list_move(sel, d, mv, mut rng)
-            if m is .Some(x) {
-                if d.is_doable(x) { return m }
-            }
-        }
-        return .None
-    }
+    if is_list_kind(sel.kind) { return list_move(sel, d, mv, mut rng) }
     // One raw candidate, which may not be doable: Timefold's leaf iterators don't filter, the
     // local search does (above the union), so a filtered candidate still costs its draws.
     {

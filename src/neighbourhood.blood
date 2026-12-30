@@ -322,7 +322,8 @@ pub fn Neighbourhood.at<S, C>(n: Neighbourhood, d: Director<S, C>, mv: Movable, 
                 let li = b.id.to_u64()
                 let oa = d.sol.owner[li][x1]
                 let ob = d.sol.owner[li][x2]
-                if oa == UNASSIGNED || ob == UNASSIGNED { return .None }
+                if oa == UNASSIGNED && ob == UNASSIGNED { return .None }
+                if oa == UNASSIGNED || ob == UNASSIGNED { return .Some(unassigned_swap(d, b.id, x1.to_i64(), x2.to_i64())) }
                 .Some(.List(.Swap { lv: b.id, e1: oa, i1: d.sol.pos[li][x1].to_u64(), e2: ob, i2: d.sol.pos[li][x2].to_u64() }))
             },
             .TwoOpt => {
