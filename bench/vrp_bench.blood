@@ -49,6 +49,8 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
     let dls = if std.sys.Env.arg(3) is .Some(a) { a == "ls" } else { false }
     // `sub`: late acceptance over random sublist change and sublist swap.
     let sub = if std.sys.Env.arg(3) is .Some(a) { a == "sub" } else { false }
+    // `kopt3` / `kopt5`: late acceptance over random list change and k-opt with k from 2 to 3 or 5.
+    let kmax: u64 = if std.sys.Env.arg(3) is .Some(a) { if a == "kopt3" { 3 } else if a == "kopt5" { 5 } else { 0 } } else { 0 }
     let ls_steps: u64 = 0
     if std.sys.Env.arg(6) is .Some(a) { ls_steps = std.num.parse_u64(a) ?? 0 }
     let cfg = bloodfold.SolverConfig<bloodfold.examples.vrp.Fleet> {
@@ -63,6 +65,14 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env } {
                     accepted_count_limit: 1000,
                     order: .Original,
                     selectors: [bloodfold.Selector { kind: .ListChange }, bloodfold.Selector { kind: .ListSwap }],
+                    term: bloodfold.Termination { steps: ls_steps },
+                }),
+            ]
+        } else if kmax > 0 {
+            [
+                .Construction(bloodfold.Construction { kind: .FirstFit }),
+                .LocalSearch(bloodfold.LocalSearch {
+                    selectors: [bloodfold.Selector.list_change(), bloodfold.Selector.k_opt(kmax)],
                     term: bloodfold.Termination { steps: ls_steps },
                 }),
             ]

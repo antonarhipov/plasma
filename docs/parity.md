@@ -34,9 +34,9 @@ Reference: Timefold Solver 2.9.0 (Community Edition). Enterprise Edition feature
   enumerates. With sub-pillars, pillar moves stay random, as in Timefold.
 - **Moves**: change, swap, pillar change, pillar swap, ruin and recreate (basic variables);
   list change, list swap, sublist change, sublist swap (both with reversal), 2-opt, k-opt
-  (any k; on one entity's list, like Timefold's `KOptListMove`, which "selects an entity, remove
-  `k` edges from its list variable, and add `k` new edges"), ruin and recreate (list); weighted
-  union of selectors.
+  (random: Timefold's k from 2 to the maximum, across lists, with cycle patching; under
+  non-random orders bloodfold also enumerates single-list k-opt, which Timefold doesn't
+  offer), ruin and recreate (list); weighted union of selectors.
 - **Exhaustive search**: brute force, branch and bound, pruning by bound only under an
   only-down initializing score trend (Timefold's `initializingScoreTrend`).
 - **Termination**: time spent, unimproved time, step count, unimproved step count, move count,
@@ -85,9 +85,15 @@ these Timefold rules:
   recreate in value order;
 - a list change draws its value, then one number over entity starts, slots after values and
   unassigned, then the entity or value it names;
-- k-opt at k = 2 (Timefold's default) draws the k, an origin value and a second value, and
-  is Timefold's 2-opt: on one list a reversal with Timefold's rotation, across two lists a
-  tail swap;
+- k-opt draws k from Timefold's distribution (each k eight times as likely as the next). At
+  k = 2 it draws an origin value and a second value and is Timefold's 2-opt: on one list a
+  reversal with Timefold's rotation, across two lists a tail swap. At k >= 3 it is Timefold's
+  k-opt iterator (`src/kopt.blood`): removed edges picked endpoint by endpoint with the same
+  attempt counts, the descriptor's tour order (Java's TimSort, step for step), the one-cycle
+  check, cycle patching when k leaves room, and the move as Timefold's sequence of sublist
+  flips over the touched lists joined end to end, re-split and rotated. As in Timefold 2.9
+  (the version the benches run), patching starts from a random cycle and a k-opt that leaves
+  every list as it was is a no-change move;
 - a sublist is a value draw (its list) and one draw over the list's sublists in Timefold's
   triangle numbering; sublist moves then draw the destination like list change, and the
   reversal with one `nextBoolean`; Timefold's doability (back to the same index is never
@@ -114,6 +120,7 @@ for entity:
 | Late acceptance, random change, swap, pillar change, pillar swap (sub-pillars) | employees | 3000 | 1-5 |
 | Late acceptance, probabilistic change (shift weight id % 3) and swap | employees | 3000 | 1-5 |
 | Tabu search, SHUFFLED change and swap | employees | 100 / 200 | 1 / 2-4 |
+| Late acceptance, list change and k-opt (k from 2 to 3, and 2 to 5) | routing, 3 x 20 and 8 x 120 | 2000-3000 | 1-5 |
 | Ruin and recreate only (late acceptance) | employees | 2000 | 1-5 |
 | List ruin and recreate only (late acceptance) | routing, 3 x 40 | 500 | 1-3 |
 | Default search, ruin and recreate and tabu from a warm start with 16 pinned shifts | employees | 300-1000 | 1 |
@@ -219,13 +226,9 @@ employee assignments, every constraint's total equals bloodfold's.
 
 ## Remaining differences
 
-**1. Random selectors not yet on Timefold's draw order.** These moves follow Timefold's
-definitions, but they draw their random numbers in a different order, so runs that use them
-agree only in distribution:
-- k-opt with k of 3 or more (Timefold's k-opt can span several lists; bloodfold's stays on
-  one).
-
-Anything limited by wall-clock time can't repeat run to run on either side.
+**1. Wall-clock limits.** Every random selector now draws Timefold's numbers in Timefold's
+order, so step-limited runs repeat Timefold's search exactly. Anything limited by wall-clock
+time can't repeat run to run on either side.
 
 **2. Enterprise-only in Timefold 2.x.** Score analysis and indictments refuse to run in CE
 2.9.0. Bloodfold offers them anyway. Only per-constraint totals can be compared, and those

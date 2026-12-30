@@ -36,6 +36,7 @@ public class VrpBench {
     @PlanningEntity
     public static class Visit {
         @PlanningId public int id;
+        @Override public String toString() { return "V" + id; }
         public int x, y, demand, ready, due, service;
         @InverseRelationShadowVariable(sourceVariableName = "visits") public Vehicle vehicle;
         @PreviousElementShadowVariable(sourceVariableName = "visits") public Visit previous;
@@ -166,6 +167,18 @@ public class VrpBench {
             var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig()
                     .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
             cfg.setPhaseConfigList(List.of(ch));
+        }
+        if (args.length > 3 && args[3].startsWith("kopt")) {
+            var kopt = new ai.timefold.solver.core.config.heuristic.selector.move.generic.list.kopt.KOptListMoveSelectorConfig();
+            kopt.setMinimumK(2);
+            kopt.setMaximumK(Integer.parseInt(args[3].substring(4)));
+            var union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(
+                    new ai.timefold.solver.core.config.heuristic.selector.move.generic.list.ListChangeMoveSelectorConfig(), kopt);
+            var ls = new ai.timefold.solver.core.config.localsearch.LocalSearchPhaseConfig().withMoveSelectorConfig(union)
+                    .withTerminationConfig(new TerminationConfig().withStepCountLimit(Integer.parseInt(args[6])));
+            var ch = new ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicPhaseConfig()
+                    .withConstructionHeuristicType(ai.timefold.solver.core.config.constructionheuristic.ConstructionHeuristicType.FIRST_FIT);
+            cfg.setPhaseConfigList(List.of(ch, ls));
         }
         if (args.length > 3 && args[3].equals("sub")) {
             var union = new ai.timefold.solver.core.config.heuristic.selector.move.composite.UnionMoveSelectorConfig().withMoveSelectors(

@@ -1,0 +1,605 @@
+namespace bloodfold
+
+// Random k-opt for k >= 3, as Timefold's KOptListMoveIterator draws and builds it: pick removed
+// edges one endpoint at a time, check the resulting tour is one cycle (patching extra cycles
+// with more removed edges when k leaves room), then turn the descriptor into a sequence of
+// sublist flips over the touched lists joined end to end, a re-split and a rotation.
+// Values stand for nodes; -1 is Java's null.
+
+/// The touched lists in order of first appearance, with each one's offset in the joined tour
+/// (Timefold's EntityOrderInfo: offsets count whole lists, pinned prefixes included).
+struct Order { ents: Vec<i64>, offsets: Vec<u64> }
+
+fn ko_owner<S, C>(d: Director<S, C>, li: u64, v: i64) -> i64 { d.sol.owner[li][v.to_u64()] }
+fn ko_pos<S, C>(d: Director<S, C>, li: u64, v: i64) -> u64 { d.sol.pos[li][v.to_u64()].to_u64() }
+fn ko_len<S, C>(d: Director<S, C>, li: u64, e: i64) -> u64 { d.sol.lists[li][e.to_u64()].len() }
+fn ko_fu<S, C>(d: Director<S, C>, li: u64, e: i64) -> u64 { d.sol.pinned_prefix[li][e.to_u64()] }
+
+fn index_in(xs: Vec<i64>, x: i64) -> i64 {
+    for i in 0..xs.len() {
+        if xs[i] == x { return i.to_i64() }
+    }
+    -1
+}
+
+fn order_of<S, C>(d: Director<S, C>, li: u64, picked: Vec<i64>) -> Order {
+    let ents: Vec<i64> = []
+    let i: u64 = 1
+    while i < picked.len() && picked[i] >= 0 {
+        let e = ko_owner(d, li, picked[i])
+        if index_in(ents, e) < 0 { ents.push(e) }
+        i += 1
+    }
+    let offsets: Vec<u64> = []
+    for j in 0..ents.len() {
+        if j == 0 { offsets.push(0) } else { offsets.push(offsets[j - 1] + ko_len(d, li, ents[j - 1])) }
+    }
+    Order { ents, offsets }
+}
+
+fn with_node<S, C>(d: Director<S, C>, li: u64, o: Order, v: i64) -> Order {
+    let e = ko_owner(d, li, v)
+    if index_in(o.ents, e) >= 0 { return Order { ents: o.ents.clone(), offsets: o.offsets.clone() } }
+    let n = o.ents.len()
+    let ents = o.ents.clone()
+    let offsets = o.offsets.clone()
+    offsets.push(offsets[n - 1] + ko_len(d, li, ents[n - 1]))
+    ents.push(e)
+    Order { ents, offsets }
+}
+
+fn succ<S, C>(d: Director<S, C>, li: u64, o: Order, v: i64) -> i64 {
+    let e = ko_owner(d, li, v)
+    let i = ko_pos(d, li, v)
+    if i == ko_len(d, li, e) - 1 {
+        let ne = o.ents[(index_in(o.ents, e).to_u64() + 1) % o.ents.len()]
+        return d.sol.lists[li][ne.to_u64()][ko_fu(d, li, ne)]
+    }
+    d.sol.lists[li][e.to_u64()][i + 1]
+}
+
+fn pred<S, C>(d: Director<S, C>, li: u64, o: Order, v: i64) -> i64 {
+    let e = ko_owner(d, li, v)
+    let i = ko_pos(d, li, v)
+    if i == ko_fu(d, li, e) {
+        let n = o.ents.len()
+        let pe = o.ents[(index_in(o.ents, e).to_u64() + n - 1) % n]
+        let l = d.sol.lists[li][pe.to_u64()]
+        return l[l.len() - 1]
+    }
+    d.sol.lists[li][e.to_u64()][i - 1]
+}
+
+fn tour_index<S, C>(d: Director<S, C>, li: u64, o: Order, v: i64) -> u64 {
+    ko_pos(d, li, v) + o.offsets[index_in(o.ents, ko_owner(d, li, v)).to_u64()]
+}
+
+fn between<S, C>(d: Director<S, C>, li: u64, o: Order, a: i64, m: i64, b: i64) -> bool {
+    let s = tour_index(d, li, o, a)
+    let x = tour_index(d, li, o, m)
+    let t = tour_index(d, li, o, b)
+    if s <= t { s <= x && x <= t } else { x >= s || x <= t }
+}
+
+fn is_list_end<S, C>(d: Director<S, C>, li: u64, v: i64) -> bool {
+    let e = ko_owner(d, li, v)
+    let i = ko_pos(d, li, v)
+    i == ko_fu(d, li, e) || i == ko_len(d, li, e) - 1
+}
+
+/// Where the next endpoint comes from: any movable value, or a random unpinned value of a
+/// random list among `ents` (Timefold's values-on-selected-entities stream).
+@derive(Copy)
+enum Source { Values, OnEntities }
+
+fn next_node<S, C>(d: Director<S, C>, li: u64, src: Source, ents: Vec<i64>, mut rng: JRandom) -> i64 {
+    match src {
+        .Values => rand_list_value(d, li, true, mut rng),
+        .OnEntities => {
+            let e = ents[rng.below(ents.len())]
+            let fu = ko_fu(d, li, e)
+            d.sol.lists[li][e.to_u64()][rng.below(ko_len(d, li, e) - fu) + fu]
+        },
+    }
+}
+
+fn next_bool(mut rng: JRandom) -> bool { rng.next_int() < 0 }
+
+/// Timefold's KOptDescriptor: removed edge endpoints (1-based), their tour order and its
+/// inverse, and the other endpoint of each added edge.
+struct KDesc { k: u64, removed: Vec<i64>, tour: Vec<u64>, inv: Vec<u64>, added: Vec<u64> }
+
+fn kd_clone(m: KDesc) -> KDesc {
+    KDesc { k: m.k, removed: m.removed.clone(), tour: m.tour.clone(), inv: m.inv.clone(), added: m.added.clone() }
+}
+
+fn sequential_in_edges(n: u64) -> Vec<u64> {
+    let out = Vec.filled<u64>(n, 0)
+    let k = (n - 1) / 2
+    out[1] = n - 1
+    out[n - 1] = 1
+    for i in 1..k {
+        out[2 * i + 1] = 2 * i
+        out[2 * i] = 2 * i + 1
+    }
+    out
+}
+
+/// `Arrays.sort(a, lo, hi, c)` on fewer than 32 elements: Java's TimSort run detection and
+/// binary insertion sort, step for step, so ties and inconsistent comparisons land the same.
+fn java_small_sort<S, C>(d: Director<S, C>, li: u64, o: Order, removed: Vec<i64>, first: i64, mut a: Vec<u64>, lo: u64, hi: u64) {
+    if hi - lo < 2 { return }
+    let run_hi = lo + 1
+    if cmp_tour(d, li, o, removed, first, a[run_hi], a[lo]) < 0 {
+        run_hi += 1
+        while run_hi < hi && cmp_tour(d, li, o, removed, first, a[run_hi], a[run_hi - 1]) < 0 { run_hi += 1 }
+        let x = lo
+        let y = run_hi - 1
+        while x < y {
+            let t = a[x]
+            a[x] = a[y]
+            a[y] = t
+            x += 1
+            y -= 1
+        }
+    } else {
+        run_hi += 1
+        while run_hi < hi && cmp_tour(d, li, o, removed, first, a[run_hi], a[run_hi - 1]) >= 0 { run_hi += 1 }
+    }
+    let start = run_hi
+    if start == lo { start += 1 }
+    while start < hi {
+        let pivot = a[start]
+        let left = lo
+        let right = start
+        while left < right {
+            let mid = (left + right) / 2
+            if cmp_tour(d, li, o, removed, first, pivot, a[mid]) < 0 { right = mid } else { left = mid + 1 }
+        }
+        let j = start
+        while j > left {
+            a[j] = a[j - 1]
+            j -= 1
+        }
+        a[left] = pivot
+        start += 1
+    }
+}
+
+fn cmp_tour<S, C>(d: Director<S, C>, li: u64, o: Order, removed: Vec<i64>, first: i64, pa: u64, pb: u64) -> i64 {
+    if pa == pb { return 0 }
+    if between(d, li, o, first, removed[pa], removed[pb]) { -1 } else { 1 }
+}
+
+fn kdesc_new<S, C>(d: Director<S, C>, li: u64, removed: Vec<i64>, added: Vec<u64>) -> KDesc {
+    let o = order_of(d, li, removed)
+    let n = removed.len()
+    let k = (n - 1) / 2
+    let tour = Vec.filled<u64>(n, 0)
+    let i: u64 = 1
+    for j in 1..(k + 1) {
+        tour[j] = if succ(d, li, o, removed[i]) == removed[i + 1] { i } else { i + 1 }
+        i += 2
+    }
+    let first = removed[tour[1]]
+    java_small_sort(d, li, o, removed, first, mut tour, 2, k + 1)
+    let j = 2 * k
+    while j >= 2 {
+        let x = tour[j / 2]
+        tour[j - 1] = x
+        tour[j] = if x % 2 == 1 { x + 1 } else { x - 1 }
+        j -= 2
+    }
+    let inv = Vec.filled<u64>(n, 0)
+    for x in 1..(2 * k + 1) { inv[tour[x]] = x }
+    KDesc { k, removed: removed.clone(), tour, inv, added: added.clone() }
+}
+
+fn kdesc_feasible(m: KDesc) -> bool {
+    let count: u64 = 0
+    let cur = 2 * m.k
+    while cur != 0 {
+        count += 1
+        cur = m.inv[m.added[m.tour[cur]]] ^ 1
+    }
+    count == m.k
+}
+
+fn edge_added(p: Vec<i64>, a: i64, b: i64, k: u64) -> bool {
+    let i = 2 * k
+    while i > 2 {
+        i -= 2
+        if (a == p[i] && b == p[i + 1]) || (a == p[i + 1] && b == p[i]) { return true }
+    }
+    false
+}
+
+fn edge_deleted(p: Vec<i64>, a: i64, b: i64, k: u64) -> bool {
+    let i = 2 * k + 2
+    while i > 2 {
+        i -= 2
+        if (a == p[i - 1] && b == p[i]) || (a == p[i] && b == p[i - 1]) { return true }
+    }
+    false
+}
+
+/// A k-opt move for `k` >= 3 drawn as Timefold does, or `.None` (Timefold's no-change move).
+fn pick_k_opt<S, C>(d: Director<S, C>, li: u64, k: u64, max_k: u64, mut rng: JRandom) -> Option<KDesc> {
+    let picked = Vec.filled<i64>(2 * k + 1, -1)
+    picked[1] = rand_list_value(d, li, true, mut rng)
+    if picked[1] < 0 { return .None }
+    let attempts: u64 = 20
+    while attempts > 0 && ko_len(d, li, ko_owner(d, li, picked[1])) - ko_fu(d, li, ko_owner(d, li, picked[1])) < 2 {
+        picked[1] = rand_list_value(d, li, true, mut rng)
+        if picked[1] < 0 { return .None }
+        attempts -= 1
+    }
+    if attempts == 0 { return .None }
+    let o = order_of(d, li, picked)
+    picked[2] = if next_bool(mut rng) { succ(d, li, o, picked[1]) } else { pred(d, li, o, picked[1]) }
+    if is_list_end(d, li, picked[1]) || is_list_end(d, li, picked[2]) {
+        let ents = order_of(d, li, picked).ents
+        return pick_rec(d, li, .OnEntities, ents, o, mut picked, 2, k, max_k, false, mut rng)
+    }
+    pick_rec(d, li, .Values, [], o, mut picked, 2, k, max_k, true, mut rng)
+}
+
+fn pick_rec<S, C>(d: Director<S, C>, li: u64, src0: Source, ents0: Vec<i64>, o: Order, mut picked: Vec<i64>, so_far: u64, k: u64, max_k: u64, can_new0: bool, mut rng: JRandom) -> Option<KDesc> {
+    let src = src0
+    let ents = ents0.clone()
+    let can_new = can_new0
+    let prev = picked[2 * so_far - 2]
+    let attempts: i64 = ((k - so_far + 3) * 2).to_i64()
+    while attempts > 0 {
+        let p = next_node(d, li, src, ents, mut rng)
+        if p < 0 { return .None }
+        let no = with_node(d, li, o, p)
+        while p == pred(d, li, no, prev) || p == succ(d, li, no, prev) || edge_added(picked, prev, p, so_far - 2)
+            || (edge_deleted(picked, p, pred(d, li, no, p), so_far - 2) && edge_deleted(picked, p, succ(d, li, no, p), so_far - 2)) {
+            if attempts == 0 { return .None }
+            p = next_node(d, li, src, ents, mut rng)
+            if p < 0 { return .None }
+            no = with_node(d, li, o, p)
+            attempts -= 1
+        }
+        attempts -= 1
+        picked[2 * so_far - 1] = p
+        let opp = if edge_deleted(picked, p, pred(d, li, no, p), so_far - 2) {
+            succ(d, li, no, p)
+        } else if edge_deleted(picked, p, succ(d, li, no, p), so_far - 2) {
+            pred(d, li, no, p)
+        } else if next_bool(mut rng) { succ(d, li, no, p) } else { pred(d, li, no, p) }
+        picked[2 * so_far] = opp
+        if (can_new && is_list_end(d, li, p)) || is_list_end(d, li, opp) {
+            ents = order_of(d, li, picked).ents
+            src = .OnEntities
+            can_new = false
+        }
+        if so_far < k {
+            if pick_rec(d, li, src, ents, no, mut picked, so_far + 1, k, max_k, can_new, mut rng) is .Some(m) {
+                if kdesc_feasible(m) { return .Some(m) }
+            }
+        } else {
+            let m = kdesc_new(d, li, picked.clone(), sequential_in_edges(picked.len()))
+            if kdesc_feasible(m) { return .Some(m) }
+            let pm = patch_cycles(d, li, move m, no, picked.clone(), so_far, max_k, mut rng)
+            if kdesc_feasible(pm) { return .Some(pm) }
+        }
+    }
+    .None
+}
+
+/// Timefold's KOptUtils.getCyclesForPermutation: the cycle count and each endpoint's cycle.
+fn kdesc_cycles(m: KDesc) -> (u64, Vec<u64>) {
+    let n = m.tour.len()
+    let cyc = Vec.filled<u64>(n, 0)
+    let remaining = Vec.filled<bool>(n, true)
+    remaining[0] = false
+    let left = n - 1
+    let count: u64 = 0
+    while left > 0 {
+        let cur: u64 = 0
+        while !remaining[cur] { cur += 1 }
+        while cur < n && remaining[cur] {
+            cyc[cur] = count
+            remaining[cur] = false
+            left -= 1
+            cur = m.inv[m.added[m.tour[cur]]]
+            cyc[cur] = count
+            if cur < n && remaining[cur] {
+                remaining[cur] = false
+                left -= 1
+            }
+            cur = cur ^ 1
+        }
+        count += 1
+    }
+    (count, cyc)
+}
+
+fn patch_cycles<S, C>(d: Director<S, C>, li: u64, move m0: KDesc, o: Order, old: Vec<i64>, k: u64, max_k: u64, mut rng: JRandom) -> KDesc {
+    let m = m0
+    let ents = order_of(d, li, old).ents
+    let (cycle_count, cycle) = kdesc_cycles(m)
+    if cycle_count == 1 || k + cycle_count > max_k { return m }
+    // Timefold 2.9 closes the tour order and patches a random cycle (2.8 took the shortest).
+    m.tour[0] = m.tour[2 * k]
+    let current = rng.below(cycle_count)
+    for x in 0..k {
+        if cycle[m.tour[2 * x]] != current { continue }
+        let s_start = old[m.tour[2 * x]]
+        let s_stop = old[m.tour[2 * x + 1]]
+        let left = k
+        let s1 = s_start
+        while s1 != s_stop {
+            left -= 1
+            if left == 0 { break }
+            let removed = old.clone()
+            removed.push(-1)
+            removed.push(-1)
+            removed[2 * k + 1] = s1
+            let s2 = succ(d, li, o, s1)
+            removed[2 * k + 2] = s2
+            let added = sequential_in_edges(old.len())
+            let alen = removed.len() + 2 + 2 * cycle_count
+            while added.len() < alen { added.push(0) }
+            for e in removed.len()..(alen - 2) { added[e] = e + 2 }
+            added[alen - 1] = alen - 3
+            added[alen - 2] = alen - 4
+            let nm = patch_rec(d, li, m, o, removed, added, cycle.clone(), current, k, 2, cycle_count, ents, mut rng)
+            if kdesc_feasible(nm) { return nm }
+            s1 = s2
+        }
+    }
+    m
+}
+
+fn cycle_of_node<S, C>(d: Director<S, C>, li: u64, o: Order, v: i64, picked: Vec<i64>, perm: Vec<u64>, cyc: Vec<u64>) -> u64 {
+    for i in 1..picked.len() {
+        if between(d, li, o, picked[perm[i - 1]], v, picked[perm[i]]) { return cyc[perm[i]] }
+    }
+    // Timefold throws here; an impossible cycle id keeps the search going.
+    std.u64.MAX
+}
+
+fn patch_rec<S, C>(d: Director<S, C>, li: u64, orig: KDesc, o: Order, old: Vec<i64>, added0: Vec<u64>, cycle0: Vec<u64>, current: u64, k: u64, patched: u64, cycle_count: u64, ents: Vec<i64>, mut rng: JRandom) -> KDesc {
+    let added = added0.clone()
+    let cycle = cycle0.clone()
+    let removed = old.clone()
+    removed.push(-1)
+    removed.push(-1)
+    let s1 = removed[2 * k + 1]
+    let i = 2 * (k + patched) - 2
+    let s2 = removed[i]
+    added[i] = i + 1
+    added[i + 1] = i
+    let s3 = next_node(d, li, .OnEntities, ents, mut rng)
+    let attempts: i64 = (cycle_count * 2).to_i64()
+    let new_cycle: u64 = 0
+    loop {
+        let bad = if s3 == pred(d, li, o, s2) || s3 == succ(d, li, o, s2) {
+            true
+        } else {
+            new_cycle = cycle_of_node(d, li, o, s3, removed, orig.tour, cycle)
+            new_cycle == current
+                || (edge_deleted(removed, s3, pred(d, li, o, s3), k) && edge_deleted(removed, s3, succ(d, li, o, s3), k))
+        }
+        if !bad { break }
+        if attempts == 0 { return kd_clone(orig) }
+        s3 = next_node(d, li, .OnEntities, ents, mut rng)
+        attempts -= 1
+    }
+    removed[2 * (k + patched) - 1] = s3
+    let s4 = if edge_deleted(removed, s3, pred(d, li, o, s3), k) {
+        succ(d, li, o, s3)
+    } else if edge_deleted(removed, s3, succ(d, li, o, s3), k) {
+        pred(d, li, o, s3)
+    } else if next_bool(mut rng) { succ(d, li, o, s3) } else { pred(d, li, o, s3) }
+    removed[2 * (k + patched)] = s4
+    if cycle_count > 2 {
+        for x in 1..(2 * k + 1) {
+            if cycle[x] == new_cycle { cycle[x] = current }
+        }
+        let r = patch_rec(d, li, orig, o, removed, added, cycle, current, k, patched + 1, cycle_count - 1, ents, mut rng)
+        if kdesc_feasible(r) { return move r }
+    } else if s4 != s1 {
+        added[2 * k + 1] = 2 * (k + patched)
+        added[2 * (k + patched)] = 2 * k + 1
+        return kdesc_new(d, li, removed, added)
+    }
+    kd_clone(orig)
+}
+
+fn reverse_perm(mut tour: Vec<u64>, mut inv: Vec<u64>, s0: u64, e0: u64) {
+    let s = s0
+    let e = e0
+    while s < e {
+        let a = tour[s]
+        tour[s] = tour[e]
+        inv[tour[e]] = s
+        tour[e] = a
+        inv[a] = e
+        s += 1
+        e -= 1
+    }
+}
+
+fn oriented_after(m: KDesc, mut tour: Vec<u64>, mut inv: Vec<u64>, l: u64, r: u64) -> i64 {
+    reverse_perm(mut tour, mut inv, l, r)
+    let count: i64 = 0
+    for i in 1..(2 * m.k - 1) {
+        let j = inv[m.added[tour[i]]]
+        if j >= i + 2 && i % 2 == j % 2 { count += 1 }
+    }
+    reverse_perm(mut tour, mut inv, l, r)
+    count
+}
+
+fn index_u(xs: Vec<i64>, x: u64) -> u64 {
+    for i in 0..xs.len() {
+        if xs[i] == x.to_i64() { return i }
+    }
+    0
+}
+
+/// Timefold's KOptDescriptor.getKOptListMove, applied: the touched lists after the flips,
+/// re-split and rotation, or `.None` when the move has no flips (not doable).
+fn k_opt_lists<S, C>(d: Director<S, C>, li: u64, m: KDesc) -> Option<(Vec<i64>, Vec<Vec<i64>>)> {
+    // The joined list: unpinned parts of the touched lists, in first-appearance order.
+    let ents: Vec<i64> = []
+    for i in 1..m.removed.len() {
+        let e = ko_owner(d, li, m.removed[i])
+        if index_in(ents, e) < 0 { ents.push(e) }
+    }
+    let offs: Vec<u64> = []
+    let joined: Vec<i64> = []
+    for e in ents {
+        offs.push(joined.len())
+        let l = d.sol.lists[li][e.to_u64()]
+        for x in ko_fu(d, li, e)..l.len() { joined.push(l[x]) }
+    }
+    let n = joined.len()
+    let cur = Vec.filled<i64>(n, 0)
+    for i in 0..n { cur[i] = i.to_i64() }
+    let tour = m.tour.clone()
+    let inv = m.inv.clone()
+    let flips: Vec<(u64, u64)> = []
+    let k = m.k
+    loop {
+        let best: i64 = -1
+        let bf: u64 = 0
+        let bs: u64 = 0
+        for f in 1..(2 * k - 1) {
+            let s = inv[m.added[tour[f]]]
+            if s >= f + 2 && f % 2 == s % 2 {
+                let c = if f % 2 == 1 { oriented_after(m, mut tour, mut inv, f + 1, s) } else { oriented_after(m, mut tour, mut inv, f, s - 1) }
+                if c > best {
+                    best = c
+                    bf = f
+                    bs = s
+                }
+            }
+        }
+        if best >= 0 {
+            if bf % 2 == 1 {
+                flips.push(flip_for(d, li, ents, offs, mut cur, m.removed[tour[bf + 1]], m.removed[tour[bf]], m.removed[tour[bs]], m.removed[tour[bs + 1]]))
+                reverse_perm(mut tour, mut inv, bf + 1, bs)
+            } else {
+                flips.push(flip_for(d, li, ents, offs, mut cur, m.removed[tour[bf - 1]], m.removed[tour[bf]], m.removed[tour[bs]], m.removed[tour[bs - 1]]))
+                reverse_perm(mut tour, mut inv, bf, bs - 1)
+            }
+            continue
+        }
+        let found = false
+        let f: u64 = 1
+        while f <= 2 * k - 1 {
+            let s = inv[m.added[tour[f]]]
+            if s >= f + 2 {
+                flips.push(flip_for(d, li, ents, offs, mut cur, m.removed[tour[f]], m.removed[tour[f + 1]], m.removed[tour[s]], m.removed[tour[s - 1]]))
+                reverse_perm(mut tour, mut inv, f + 1, s - 1)
+                found = true
+                break
+            }
+            f += 2
+        }
+        if !found { break }
+    }
+    let shift = 0 - index_u(cur, 0).to_i64()
+    let old_ends: Vec<i64> = []
+    let ends: Vec<i64> = []
+    let total: u64 = 0
+    for e in ents {
+        let size = ko_len(d, li, e) - ko_fu(d, li, e)
+        old_ends.push((total + size - 1).to_i64())
+        ends.push(index_u(cur, total + size - 1).to_i64())
+        total += size
+    }
+    ends.sort()
+    ends[ends.len() - 1] = (n - 1).to_i64()
+    // Timefold 2.9: a move that leaves every list as it is becomes the no-change move.
+    if ends == old_ends {
+        let same = true
+        for i in 0..n {
+            let j = (((i.to_i64() - shift) % n.to_i64()) + n.to_i64()) % n.to_i64()
+            if cur[j.to_u64()] != i.to_i64() { same = false }
+        }
+        if same { return .None }
+    }
+    // Execute on the joined list: flips, re-split at the new ends, rotate the whole.
+    let out = joined
+    for fl in flips { flip_sublist(mut out, 0, fl.0, fl.1) }
+    rotate_from(mut out, 0, shift)
+    let lists: Vec<Vec<i64>> = []
+    let start: u64 = 0
+    for i in 0..ents.len() {
+        let e = ents[i]
+        let l = d.sol.lists[li][e.to_u64()]
+        let nl = slice_vec(l, 0, ko_fu(d, li, e))
+        let end = ends[i].to_u64() + 1
+        nl.append_copy(slice_vec(out, start, end))
+        start = end
+        lists.push(nl)
+    }
+    .Some((ents, lists))
+}
+
+fn flip_for<S, C>(d: Director<S, C>, li: u64, ents: Vec<i64>, offs: Vec<u64>, mut cur: Vec<i64>, a: i64, b: i64, c: i64, dd: i64) -> (u64, u64) {
+    let n = cur.len()
+    let ia = index_u(cur, joined_index(d, li, ents, offs, a))
+    let ib = index_u(cur, joined_index(d, li, ents, offs, b))
+    let ic = index_u(cur, joined_index(d, li, ents, offs, c))
+    let id = index_u(cur, joined_index(d, li, ents, offs, dd))
+    let first = if (ia + 1) % n == ib { ib } else { ia }
+    let second = if (ic + 1) % n == id { id } else { ic }
+    flip_sublist(mut cur, 0, first, second)
+    (first, second)
+}
+
+fn joined_index<S, C>(d: Director<S, C>, li: u64, ents: Vec<i64>, offs: Vec<u64>, v: i64) -> u64 {
+    let e = ko_owner(d, li, v)
+    offs[index_in(ents, e).to_u64()] + ko_pos(d, li, v) - ko_fu(d, li, e)
+}
+
+/// Timefold's picked-k distribution for k-opt between 2 and `max_k`: each k is eight times as
+/// likely as the next.
+fn k_distribution(max_k: u64) -> Vec<u64> {
+    let n = max_k - 1
+    let total: u64 = 1
+    for _ in 2..max_k { total *= 8 }
+    let out: Vec<u64> = []
+    for _ in 0..(n - 1) {
+        let rem = total / 8
+        out.push(total - rem)
+        total = rem
+    }
+    out.push(total)
+    out
+}
+
+/// One raw candidate of Timefold's random k-opt selector with minimum k 2 and maximum `max_k`.
+fn random_k_opt<S, C>(d: Director<S, C>, lv: u32, li: u64, max_k: u64, mut rng: JRandom) -> Option<Move> {
+    let dist = k_distribution(max_k)
+    let sum: u64 = 0
+    for x in dist { sum += x }
+    let loc = rng.below(sum)
+    let idx: u64 = 0
+    while loc >= dist[idx] {
+        loc -= dist[idx]
+        idx += 1
+    }
+    let k = 2 + idx
+    if k == 2 {
+        let a = rand_list_value(d, li, true, mut rng)
+        if a < 0 { return .None }
+        let b = rand_list_value(d, li, true, mut rng)
+        if b < 0 { return .None }
+        return .Some(.List(.TwoOptEnds {
+            lv,
+            e1: d.sol.owner[li][a.to_u64()], i1: d.sol.pos[li][a.to_u64()].to_u64(),
+            e2: d.sol.owner[li][b.to_u64()], i2: d.sol.pos[li][b.to_u64()].to_u64(),
+        }))
+    }
+    let .Some(m) = pick_k_opt(d, li, k, max_k, mut rng) else { return .None }
+    let .Some(r) = k_opt_lists(d, li, m) else { return .None }
+    .Some(.List(.Set { lv, ents: r.0, lists: r.1 }))
+}

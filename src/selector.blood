@@ -391,44 +391,8 @@ fn list_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable, mut rng: JRand
             .TwoOpt { lv, e, i, j: std.num.min(j, n) }
         },
         .KOpt => {
-            if sel.k == 2 {
-                // Timefold's k-opt selector at k = 2: one draw over the k distribution (a single
-                // entry), then an origin value and a second value; the move takes the edges
-                // ending at both.
-                let _ = rng.below(1)
-                let a = rand_list_value(d, li, true, mut rng)
-                if a < 0 { return .None }
-                let b = rand_list_value(d, li, true, mut rng)
-                if b < 0 { return .None }
-                return .Some(.List(.TwoOptEnds {
-                    lv,
-                    e1: d.sol.owner[li][a.to_u64()], i1: d.sol.pos[li][a.to_u64()].to_u64(),
-                    e2: d.sol.owner[li][b.to_u64()], i2: d.sol.pos[li][b.to_u64()].to_u64(),
-                }))
-            }
-            let e = rand_elem(owners, mut rng)
-            let n = d.sol.lists[li][e.to_u64()].len()
-            let k = std.num.max(sel.k, 2)
-            if n + 1 < k { return .None }
-            // k distinct cut points in 0..=n, sorted.
-            let cuts: Vec<u64> = []
-            for _ in 0..(k * 4) {
-                if cuts.len() >= k { break }
-                let c = rng.below(n + 1)
-                if !cuts.contains(c) { cuts.push(c) }
-            }
-            if cuts.len() < k { return .None }
-            cuts.sort()
-            let order: Vec<u64> = []
-            for i in 0..(k - 1) { order.push(i) }
-            // Fisher-Yates over the inner pieces.
-            let m = order.len()
-            for i in 0..m {
-                let j = i + rng.below(m - i)
-                order.swap(i, j)
-            }
-            let rev = rng.below(1 << (k - 1))
-            .KOpt { lv, e, cuts, order, rev }
+            // Timefold's random k-opt with k from 2 to `sel.k` (src/kopt.blood).
+            return random_k_opt(d, lv, li, std.num.max(sel.k, 2), mut rng)
         },
         _ => {
             let k = ruin_count(sel, nv, 40, mut rng)
