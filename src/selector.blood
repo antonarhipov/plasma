@@ -34,6 +34,8 @@ pub struct Selector {
 }
 
 pub fn Selector.change() -> Selector { Selector { kind: .Change } }
+/// A swap selector that swaps variable `var` only, on the variable's entity class.
+pub fn Selector.swap_var(var: u32) -> Selector { Selector { kind: .Swap, var: var.to_i64() } }
 pub fn Selector.swap() -> Selector { Selector { kind: .Swap } }
 pub fn Selector.pillar_change() -> Selector { Selector { kind: .PillarChange } }
 pub fn Selector.pillar_swap() -> Selector { Selector { kind: .PillarSwap } }
@@ -117,6 +119,18 @@ fn pick_var<S, C>(d: Director<S, C>, mv: Movable, sel: Selector, mut rng: JRando
         if !mv.ents[c.to_u64()].is_empty() { return v.to_i64() }
     }
     -1
+}
+
+/// The entity class a swap selector works on: its own, its variable's, or -1 for any.
+fn swap_class<S, C>(d: Director<S, C>, sel: Selector) -> i64 {
+    if sel.class >= 0 { return sel.class }
+    if sel.var >= 0 { return d.model.vars[sel.var.to_u64()].class.to_i64() }
+    -1
+}
+
+/// The move a swap selector makes: all variables, or only the selector's variable.
+fn swap_move(sel: Selector, class: u32, a: i64, b: i64) -> Move {
+    if sel.var >= 0 { Move.swap_var(class, a, b, sel.var.to_u32()) } else { Move.swap(class, a, b) }
 }
 
 fn pick_class(mv: Movable, sel: Selector, min_size: u64, mut rng: JRandom) -> i64 {
@@ -437,12 +451,14 @@ pub fn Selector.random_move<S, C>(sel: Selector, d: Director<S, C>, mv: Movable,
                 .Some(Move.change(var, e, random_value(d, var, mut rng)))
             },
             .Swap => {
-                let c = pick_class(mv, sel, 2, mut rng)
+                let leaf = sel
+                leaf.class = swap_class(d, sel)
+                let c = pick_class(mv, leaf, 2, mut rng)
                 if c < 0 { return .None }
                 let list = mv.ents[c.to_u64()]
                 let a = pick_ent(d, c.to_u32(), list, sel, mut rng)
                 let b = rand_ent(d, c.to_u32(), list, mut rng)
-                .Some(Move.swap(c.to_u32(), a, b))
+                .Some(swap_move(sel, c.to_u32(), a, b))
             },
             .PillarChange => {
                 let v = pick_var(d, mv, sel, mut rng)
@@ -516,7 +532,7 @@ pub fn Selector.unfold<S, C>(sel: Selector, d: Director<S, C>, mv: Movable) -> V
                 out.push(leaf)
             }
         }
-    } else if by_class && sel.class < 0 {
+    } else if by_class && sel.class < 0 && !(sel.kind == .Swap && sel.var >= 0) {
         for ci in 0..d.model.classes.len() {
             if mv.ents[ci].len() < 2 || d.model.class_vars[ci].is_empty() { continue }
             let leaf = sel

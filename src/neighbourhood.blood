@@ -138,8 +138,9 @@ pub fn Neighbourhood.build<S, C>(d: Director<S, C>, mv: Movable, sels: Vec<Selec
                 }
             },
             .Swap => {
+                let only = swap_class(d, sel)
                 for c in 0..mv.ents.len() {
-                    if sel.class >= 0 && sel.class.to_u64() != c { continue }
+                    if only >= 0 && only.to_u64() != c { continue }
                     let n = mv.ents[c].len()
                     if n < 2 { continue }
                     blocks.push(Block { kind: .Swap, id: c.to_u32(), n1: n, n2: n, n3: 1, sel })
@@ -289,7 +290,7 @@ pub fn Neighbourhood.at<S, C>(n: Neighbourhood, d: Director<S, C>, mv: Movable, 
                 // entity selectors.
                 if x1 == x2 { return .None }
                 let list = mv.ents[b.id.to_u64()]
-                .Some(Move.swap(b.id, list[x1], list[x2]))
+                .Some(swap_move(b.sel, b.id, list[x1], list[x2]))
             },
             .ListChange => {
                 let lv = b.id

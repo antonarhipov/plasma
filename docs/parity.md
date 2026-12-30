@@ -76,6 +76,8 @@ these Timefold rules:
   be done sits above the union, so a skipped candidate still costs its draws;
 - a change selector with no variable is a union of one change selector per variable
   (variables by name), and a swap selector with no class is a union of one per class;
+  `Selector.swap_var(v)` (Timefold's `variableNameIncludes` on a swap selector) draws the
+  same entities as a plain swap on the variable's class and swaps only that variable;
 - nothing is drawn to pick the only eligible class, variable, list or selector;
 - null sits at index 0 of a nullable value range;
 - entities and list values are drawn over the whole class and drawn again while pinned;

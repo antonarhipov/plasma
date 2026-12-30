@@ -142,8 +142,9 @@ pub fn Director.allowed<S, C>(d: Director<S, C>, var: u32, e: i64, value: i64) -
 pub enum Move {
     /// Assign `to` to `var` of entity `e`.
     Change { var: u32, e: i64, to: i64 },
-    /// Swap all genuine variable values of entities `a` and `b` (same class).
-    Swap { class: u32, a: i64, b: i64 },
+    /// Swap the genuine variable values of entities `a` and `b` (same class): the variables
+    /// whose bit is set in `vars` (`ALL_VARS`: all of them, Timefold's default).
+    Swap { class: u32, a: i64, b: i64, vars: u64 },
     /// Assign `to` to `var` of every entity in `ents`.
     PillarChange { var: u32, ents: Vec<i64>, to: i64 },
     /// Give pillar `a` the values of pillar `b` and vice versa (all genuine variables of the class).
@@ -158,12 +159,22 @@ pub enum Move {
 }
 
 pub fn Move.change(var: u32, e: i64, to: i64) -> Move { .Change { var, e, to } }
-pub fn Move.swap(class: u32, a: i64, b: i64) -> Move { .Swap { class, a, b } }
+/// Every variable of a swap move (`Move.Swap.vars`).
+pub const ALL_VARS: u64 = 18446744073709551615
+
+pub fn Move.swap(class: u32, a: i64, b: i64) -> Move { .Swap { class, a, b, vars: ALL_VARS } }
+
+/// Swaps only variable `var` of `a` and `b` (Timefold's swap selector with
+/// `variableNameIncludes`).
+pub fn Move.swap_var(class: u32, a: i64, b: i64, var: u32) -> Move { .Swap { class, a, b, vars: 1 << var.to_u64() } }
+
+/// Whether swap mask `vars` includes variable `v`.
+pub fn swaps_var(vars: u64, v: u32) -> bool { (vars >> v.to_u64()) & 1 == 1 }
 
 pub fn Move.to_text(m: Move) -> str {
     match m {
         .Change { var, e, to } => "change(v$var e$e -> $to)",
-        .Swap { class, a, b } => "swap(c$class $a <-> $b)",
+        .Swap { class, a, b, vars } => if vars == ALL_VARS { "swap(c$class $a <-> $b)" } else { "swap(c$class $a <-> $b, vars $vars)" },
         .PillarChange { var, ents, to } => "pillar_change(v$var ${ents.len()} ents -> $to)",
         .PillarSwap { class, a, b } => "pillar_swap(c$class ${a.len()} <-> ${b.len()})",
         .Multi { moves } => {
@@ -187,10 +198,11 @@ pub fn Director.is_doable<S, C>(d: Director<S, C>, m: Move) -> bool {
             let class = d.model.vars[var.to_u64()].class
             !d.sol.is_pinned(class, e) && d.sol.val(var, e) != to && d.allowed(var, e, to)
         },
-        .Swap { class, a, b } => {
+        .Swap { class, a, b, vars } => {
             if a == b || d.sol.is_pinned(class, a) || d.sol.is_pinned(class, b) { return false }
             let differs = false
             for v in d.model.class_vars[class.to_u64()] {
+                if !swaps_var(vars, v) { continue }
                 let va = d.sol.val(v, a)
                 let vb = d.sol.val(v, b)
                 if va != vb {
@@ -251,13 +263,14 @@ pub fn Director.do_move<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: Move) -> M
             d.set(var, e, to)
             .Change { var, e, to: old }
         },
-        .Swap { class, a, b } => {
-            if a == b { return .Swap { class, a, b } }
+        .Swap { class, a, b, vars } => {
+            if a == b { return .Swap { class, a, b, vars } }
             d.before(class, a)
             d.before(class, b)
             let nv = d.model.class_vars[class.to_u64()].len()
             for i in 0..nv {
                 let v = d.model.class_vars[class.to_u64()][i]
+                if !swaps_var(vars, v) { continue }
                 let va = d.sol.val(v, a)
                 let vb = d.sol.val(v, b)
                 d.write(v, a, vb)
@@ -265,7 +278,7 @@ pub fn Director.do_move<S, C: ScoreCalc<S>>(mut d: Director<S, C>, m: Move) -> M
             }
             d.after(class, a)
             d.after(class, b)
-            .Swap { class, a, b }
+            .Swap { class, a, b, vars }
         },
         .PillarChange { var, ents, to } => {
             let class = d.model.vars[var.to_u64()].class

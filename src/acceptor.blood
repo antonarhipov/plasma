@@ -34,10 +34,10 @@ fn val_key(var: u32, v: i64) -> i64 { var.to_i64() * 4294967296 + v + 1 }
 fn move_hash(m: Move) -> i64 {
     match m {
         .Change { var, e, to } => mix(mix(mix(1, var.to_i64()), e), to),
-        .Swap { class, a, b } => {
+        .Swap { class, a, b, vars } => {
             let lo = std.num.min(a, b)
             let hi = std.num.max(a, b)
-            mix(mix(mix(2, class.to_i64()), lo), hi)
+            mix(mix(mix(mix(2, class.to_i64()), lo), hi), vars.to_i64())
         },
         .PillarChange { var, ents, to } => {
             let h = mix(mix(3, var.to_i64()), to)
@@ -163,10 +163,11 @@ fn collect_keys<S, C>(d: Director<S, C>, m: Move, mut ents: Vec<i64>, mut vals: 
             ents.push(ent_key(d.model.vars[var.to_u64()].class, e))
             vals.push(val_key(var, to))
         },
-        .Swap { class, a, b } => {
+        .Swap { class, a, b, vars } => {
             ents.push(ent_key(class, a))
             ents.push(ent_key(class, b))
             for v in d.model.class_vars[class.to_u64()] {
+                if !swaps_var(vars, v) { continue }
                 vals.push(val_key(v, d.sol.val(v, a)))
                 vals.push(val_key(v, d.sol.val(v, b)))
             }
